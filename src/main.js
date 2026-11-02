@@ -8,6 +8,8 @@ import { doors, nearestNode, nodePos, findPath, pathLength, edgeInfo } from './n
 import { createMinimap } from './minimap.js';
 import { createBench } from './bench.js';
 import { createPost } from './post.js';
+import phys from './physics.js';
+window.__phys = phys;
 import { createNightLights, addHeadlights } from './nightlights.js';
 import { setAnisotropy } from './textures.js';
 import { VEHICLES, loadVehicle, makeRider, stepVehicle, chaseCamera } from './vehicles.js';
@@ -99,7 +101,7 @@ function exit() {
 
 // ---------- vehicles ----------
 const WORLD = { blocked: (x, z) => blockedOut(x, z), ground: (x, z, y) => surfaceAt(x, z, y + 1.7) };
-function dropVehicle() { if (V.model) outdoor.remove(V.model); V.model = null; V.kind = null; V.pending = null; V.v = 0; V.lights = null; }
+function dropVehicle() { phys.dropCar(); if (V.model) outdoor.remove(V.model); V.model = null; V.kind = null; V.pending = null; V.v = 0; V.lights = null; }
 async function setVehicle(kind) {
   if (S.place !== 'out') return;
   if (kind && kind === V.kind) kind = null; // pressing the same vehicle again = get off
@@ -113,10 +115,18 @@ async function setVehicle(kind) {
   if (V.pending !== kind) return; // user changed their mind while loading
   dropVehicle(); const cfg = VEHICLES[kind]; if (cfg.rider) model.add(makeRider(cfg.rider));
   Object.assign(V, { kind, pending: null, model, x: from.x, z: from.z, yaw: from.yaw, v: 0, steer: 0, pitch: 0, roll: 0, y: surfaceAt(from.x, from.z) });
-  V.lights = kind === 'car' ? addHeadlights(model, cfg.length) : null; outdoor.add(model); env.registerMaterials(model); model.position.set(V.x, V.y, V.z); model.rotation.set(0, V.yaw, 0, 'YXZ'); chaseCamera(V, camera, 0, true); setHud();
+  if (kind === 'car') phys.spawnCar(V.x, V.z, V.yaw, V.y); V.lights = kind === 'car' ? addHeadlights(model, cfg.length) : null; outdoor.add(model); env.registerMaterials(model); model.position.set(V.x, V.y, V.z); model.rotation.set(0, V.yaw, 0, 'YXZ'); chaseCamera(V, camera, 0, true); setHud();
 }
 const VORDER = [null, 'scooter', 'bike', 'car'], cycleVehicle = () => setVehicle(VORDER[(VORDER.indexOf(V.kind) + 1) % VORDER.length]);
-function drive(dt, f, r) { stepVehicle(V, f, r, !!keys.Space, dt, WORLD); chaseCamera(V, camera, dt); }
+const _e = new THREE.Euler(), _o = new THREE.Vector3(0, -0.85, 0);
+function drive(dt, f, r) {
+  if (V.kind === 'car' && phys.driving) { // rigid-body car: the physics step moved it; copy the interpolated pose to the model / V
+    const c = phys.car; phys.carInput(f, r, !!keys.Space); if (!c.pP) return;
+    V.model.position.copy(c.pP).add(_o.clone().applyQuaternion(c.pQ)); V.model.quaternion.copy(c.pQ); V.model.position.y += 0; // body origin is 0.85 m above the ground contact
+    _e.setFromQuaternion(c.pQ, 'YXZ'); V.x = c.pP.x; V.z = c.pP.z; V.y = V.model.position.y; V.yaw = _e.y; V.pitch = _e.x; V.roll = _e.z; V.v = c.speed;
+  } else stepVehicle(V, f, r, !!keys.Space, dt, WORLD);
+  chaseCamera(V, camera, dt);
+}
 
 function setMode(m, noLock) {
   if (S.mode === m) { if (m === 'walk' && !noLock) look.lock(); return; }
@@ -306,6 +316,7 @@ function move(dt) {
     if (!f && !r) return; const k = (keys.ShiftLeft ? 1.2 : 0.5) * camera.position.distanceTo(orbit.target) * dt, dx = (fwd.x * f - fwd.z * r) * k, dz = (fwd.z * f + fwd.x * r) * k;
     orbit.target.x += dx; orbit.target.z += dz; camera.position.x += dx; camera.position.z += dz; S.flyTo = null; return;
   }
+  if (S.place === 'out' && phys.walking) { const sp0 = (keys.ShiftLeft ? 16 : 7) * Math.min(1, Math.hypot(f, r)), l0 = Math.hypot(f, r) || 1, a0 = 1 - Math.exp(-dt * (f || r ? 9 : 14)); vel.x += (((fwd.x * f - fwd.z * r) / l0) * sp0 - vel.x) * a0; vel.y += (((fwd.z * f + fwd.x * r) / l0) * sp0 - vel.y) * a0; phys.walkInput(vel.x, vel.y, !!keys.Space); return; }
   const sp = (keys.ShiftLeft ? 16 : 7) * Math.min(1, Math.hypot(f, r)), l = Math.hypot(f, r) || 1, tx = ((fwd.x * f - fwd.z * r) / l) * sp, tz = ((fwd.z * f + fwd.x * r) / l) * sp;
   const a = 1 - Math.exp(-dt * (f || r ? 9 : 14)); vel.x += (tx - vel.x) * a; vel.y += (tz - vel.y) * a; // accelerate / brake smoothly
   if (Math.abs(vel.x) + Math.abs(vel.y) < 0.02) return;
@@ -332,7 +343,14 @@ renderer.setAnimationLoop(() => {
     const k = 1 - Math.exp(-dt * 5); orbit.target.lerp(S.flyTo.t, k); camera.position.lerp(S.flyTo.c, k);
     if (camera.position.distanceTo(S.flyTo.c) < 1) S.flyTo = null;
   }
-  if (S.place === 'out' && S.mode === 'walk' && !V.kind) { const p = camera.position; p.y += (surfaceAt(p.x, p.z, p.y) + 1.7 - p.y) * (1 - Math.exp(-dt * 18)); }
+  const physWalk = S.place === 'out' && S.mode === 'walk' && !V.kind && !V.pending;
+  if (physWalk) {
+    const p = camera.position;
+    if (!phys.walking) phys.startWalk(p.x, p.z, surfaceAt(p.x, p.z, p.y));
+    else if (Math.hypot(p.x - phys.eye.x, p.z - phys.eye.z) > 1.5 || Math.abs(p.y - phys.eye.y) > 4) phys.teleportChar(p.x, surfaceAt(p.x, p.z, p.y), p.z); // moved by a route / door / search jump
+  } else if (phys.walking) phys.stopWalk();
+  if (S.place === 'out' && S.mode === 'walk' && (V.kind === 'car' || phys.walking)) phys.update(dt, camera.position);
+  if (physWalk && phys.walking) camera.position.copy(phys.eye);
   if (frame % 8 === 0 && S.place === 'out') { // throttled: label visibility
     const wk = S.mode === 'walk', cp = camera.position;
     const kept = [], v3 = new THREE.Vector3(); // street names: nearest first, hide any that would overlap one already shown

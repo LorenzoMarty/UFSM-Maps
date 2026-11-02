@@ -139,3 +139,12 @@ Todos a 60 FPS (vsync). Ultra agora custa 10,4–14,6 ms de GPU (era 13,5–18,1
 | carro-avenida | 14,93* | 9,63 | 12,03 |
 
 \* Alta e Média-carro saíram com picos inconsistentes com as outras rodadas (Alta 16 ms vs 9,6 no mesmo nível na cena mais pesada) → ruído de timer/GPU compartilhada do notebook; FPS ficou em 53–60. Tratar essas células como não confiáveis; Ultra repetiu estável (9–12 ms).
+
+## Fase 5 — física (Rapier 0.21) (02/11/2026)
+
+- `src/physics.js`: passo fixo 60 Hz + interpolação de render. Mundo estático em **patch** de ±140 m ao redor do jogador (reconstruído a cada 50 m): **trimesh do terreno amostrado de `getHeight()`** (mesma triangulação das tiles/ruas — usei trimesh em vez de `heightfield` do Rapier porque a diagonal do heightfield dele não é a nossa), paredes dos prédios (um cuboide por aresta do contorno), meio-fio (caixas de 14 cm nas vias ≥6 m) e tabuleiros das pontes.
+- **Caminhar**: character controller cinemático (cápsula 0,35 m, degraus até 0,4 m, rampa máx. 55°, gravidade, pulo com Espaço). Verificado: 7 m/s, olho a 1,70 m do chão, `grounded`.
+- **Carro**: `DynamicRayCastVehicleController` (4 rodas, molas, massa 1250 kg, atrito asfalto×grama via raster das vias, freio de mão com Espaço). Verificado em runtime: acelera para frente (9,6 m/s em 3,5 s na grama), vira à direita com D, segue o terreno.
+- **Mantido arcade**: patinete e bicicleta (duas rodas exigiriam controle de equilíbrio) continuam em `stepVehicle`.
+- Custo: reconstrução do patch ~80–130 ms (≈800 colliders) → um engasgo a cada ~50 m; fora disso 60 FPS (dirigindo 8 s: p50 16,7 ms, p99 19,9 ms, máx 21,7 ms em Alta, headless).
+- Não verificado/limites: dirigir sobre asfalto (troca de atrito) e colisão lateral com meio-fio não foram exercitadas em runtime; carros estacionados e árvores não têm collider; interiores continuam com as caixas antigas.

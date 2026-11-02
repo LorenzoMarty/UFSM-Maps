@@ -4,3 +4,5 @@ dist/
 *.log
 .tex/
 .cache_models/
+.tmp/
+.vite.log
