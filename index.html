@@ -66,7 +66,8 @@
   <div class="bar"><button id="toggle" class="ic" title="Caminhar (1ª pessoa)">🚶</button><button id="gear" class="ic" title="Ajustes">⚙</button></div>
   <div id="more" class="panel">
     <div class="r"><button id="layer" class="sec">🗺 Mapa 2D</button><button id="theme" class="sec">☀ Dia</button></div>
-    <label class="r" id="hourWrap">Hora <input id="hour" type="range" min="6" max="19" step="0.25" value="14"></label>
+    <label class="r" id="hourWrap">Hora <input id="hour" type="range" min="0" max="24" step="0.25" value="14"><button id="now" class="sec" title="Seguir o relógio real de Santa Maria">Agora</button></label>
+    <label class="r">Profundidade de campo (Alta/Ultra) <input id="dof" type="checkbox"></label>
     <label class="r">Qualidade <select id="quality" aria-label="Qualidade gráfica"><option value="low">Baixa</option><option value="med" selected>Média</option><option value="high">Alta</option><option value="ultra">Ultra</option></select></label>
     <ul class="keys"><li>1–4: a pé, patinete, bicicleta, carro</li><li>WASD / setas: mover · Shift: correr · Espaço: frear</li><li>Arrastar: olhar · E: entrar/sair · Esc: soltar o mouse</li><li>Duplo clique no mapa: descer ali</li></ul>
   </div>

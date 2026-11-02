@@ -123,7 +123,7 @@ export const smallMeshes = [], treeMeshes = [], roofMeshes = []; // toggled by d
 export const mark = (list, fn) => { const n0 = outdoor.children.length, r = fn(); for (let i = n0; i < outdoor.children.length; i++) list.push(outdoor.children[i]); return r; };
 export const polys = []; // collision: building outlines
 export const bGeo = new Map(), triEnd = [];
-export let bMesh, terrainTiles, roadsApi;
+export let bMesh, terrainTiles, roadsApi, poleInfo;
 export const rw = roadW;
 export const deckFn = (r) => (r.bridge ? bridgeOf.get(r)?.yAt : undefined);
 export const streetPieces = new Map();
@@ -245,12 +245,12 @@ export function drapedRoute(p) { return new THREE.Mesh(stripGeo([[p.map((q) => [
   // vegetation and street furniture (skip cells occupied by buildings/roads)
   const blockedCell = buildMask();
   window.__veg = addVegetation({ outdoor, heightAt, areas, trees, roads, roadW, blocked: blockedCell, inPoly }); treeMeshes.push(...window.__veg.meshes);
-  mark(smallMeshes, () => addStreetLights({ outdoor, heightAt, roads, roadW, blocked: blockedCell }));
+  poleInfo = mark(smallMeshes, () => addStreetLights({ outdoor, heightAt, roads, roadW, blocked: blockedCell }));
   mark(smallMeshes, () => addRoofEquipment({ outdoor, buildings, inPoly, topOf: (b) => b.top }));
   mark(smallMeshes, () => addManholes({ outdoor, roadNet, roads, roadW, getHeight }));
   mark(smallMeshes, () => addBumps({ outdoor, pois, roads, heightAt, roadW }));
   window.__detail = { parking: mark(smallMeshes, () => addParking({ outdoor, areas, heightAt, blocked: blockedCell })), furniture: mark(smallMeshes, () => addStreetFurniture({ outdoor, pois, roads, heightAt, roadW })), people: mark(smallMeshes, () => addPeople({ outdoor, roads, heightAt })) };
-  addParkedCars({ outdoor, list: window.__detail.parking.list, heightAt, onReady: (ms) => { for (let i = smallMeshes.length - 1; i >= 0; i--) if (smallMeshes[i].userData.cars) smallMeshes.splice(i, 1); smallMeshes.push(...ms); } });
+  addParkedCars({ outdoor, list: window.__detail.parking.list, heightAt, onReady: (ms) => { for (let i = smallMeshes.length - 1; i >= 0; i--) if (smallMeshes[i].userData.cars) smallMeshes.splice(i, 1); smallMeshes.push(...ms); env.registerMaterials(outdoor); } });
   const rg = roofsGeometry(buildings, (b) => b.top);
   if (rg) { const rm = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide })); rm.castShadow = true; rm.receiveShadow = true; outdoor.add(rm); roofMeshes.push(rm); }
   for (const p of pois) if (p.kind === 'bus') { const l = label('🚌', 1.2, PAL.day.labelBg); l.position.set(p.x, heightAt(p.x, p.z) + 4.2, p.z); outdoor.add(l); labels.push(l); }

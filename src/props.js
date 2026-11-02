@@ -22,7 +22,7 @@ export function addStreetLights({ outdoor, heightAt, roads, roadW, blocked }) {
   const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.15, 0.3).translate(1.5, 7.4, 0), new THREE.MeshBasicMaterial({ color: 0xfff1c0 }), pts.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   pts.forEach(([x, z, a], i) => { m.compose(p.set(x, heightAt(x, z), z), q.setFromAxisAngle(up, -a + Math.PI), s); poles.setMatrixAt(i, m); heads.setMatrixAt(i, m); });
-  poles.castShadow = true; outdoor.add(poles, heads); return { count: pts.length };
+  poles.castShadow = true; outdoor.add(poles, heads); return { count: pts.length, points: pts.map((q) => [q[0], q[1]]) };
 }
 
 // Zebra crossings on OSM footway=crossing ways: bars parallel to the traffic, spaced along the crossing line.

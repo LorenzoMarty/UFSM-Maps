@@ -104,3 +104,23 @@ Entregue: 9 conjuntos CC0 do ambientCG (asfalto, grama, solo, cascalho, rocha, s
 | carro-avenida | 60 / 8,23 | **53 (1 % pior 46)** / 18,10 | 734 / 1199 | 7,65M |
 
 Leitura: o PBR custou ~2–3 ms de GPU na Média e ~3–4 ms no Ultra (antes 10,3–15,1 → agora 13,5–18,1). No Ultra a cena do carro já passou do orçamento de 16,7 ms; a Fase 3 troca o supersample 1,5× por TAA/SMAA e corta o que não couber. Memória: 770 geometrias, 244 texturas, heap JS ~420 MB (dois canvases 4096² de uso do solo = 128 MB; sairão na Fase 4 com o splat por tile).
+
+## Fase 3 — iluminação e pós-processamento (02/11/2026)
+
+Entregue:
+- **Céu/sol com relógio real**: hora e dia do ano de Santa Maria (UTC−3, lat −29,72°); o tema dia/noite segue a elevação do sol (`Agora` volta ao relógio; o controle de hora vai de 0 a 24; Dia/Noite manual desliga o automático). PMREM do céu regerado ao mudar a hora.
+- **CSM** (`three/examples/jsm/csm`, 3 cascatas, maxFar 1100 m) em Alta/Ultra; `CSM.setupMaterial` sobrescreve `onBeforeCompile`, então encadeio os shaders próprios (terreno, asfalto, fachada) antes — funcionou sem alterar os materiais. Média/Baixa usam um mapa único que segue o foco.
+- **Pós (`postprocessing` 6.39)**: RenderPass → NormalPass → SSAO, exposição, bloom (mipmap blur), desfoque radial por velocidade (Alta/Ultra, só com veículo), profundidade de campo opcional (caixa nos ajustes) → ACES + saturação/contraste + vinheta → SMAA; alvo half-float com MSAA 4× (Alta) / 8× (Ultra). **Neblina exponencial por altura** (mais densa nos vales) aplicada a todos os materiais via patch dos chunks de fog.
+- **Noite**: pool de 8 luzes pontuais que acompanham os postes mais próximos (os demais têm só a cabeça emissiva), faróis (2 spots) no carro, janelas acesas.
+- Tentativa descartada: **N8AO** (incompatível com os render targets do three r187: `Cannot read properties of undefined (reading 'length')`) → SSAO da própria biblioteca. AgX não foi usado (ficou ACES, calibrado em todos os níveis).
+
+| Cena (GPU ms / FPS 1% pior) | Média | Alta | Ultra |
+|---|---|---|---|
+| aereo-geral | 8,51 / 59 | 5,88 / 58 | 10,41 / 59 |
+| aereo-ct | 9,05 / 58 | 9,24 / 58 | 12,90 / 58 |
+| pe-reitoria | 7,39 / 58 | 10,25 / 56 | 11,33 / 59 |
+| pe-ct | 7,64 / 59 | 9,72 / 58 | 11,57 / 58 |
+| pe-avenida | 7,35 / 58 | 9,75 / 58 | 11,39 / 58 |
+| carro-avenida | 8,35 / 56 | 13,52 / 53 | 14,61 / 59 (p95 17,03) |
+
+Todos a 60 FPS (vsync). Ultra agora custa 10,4–14,6 ms de GPU (era 13,5–18,1 na Fase 2: trocar o supersample 1,5× por MSAA 8× + SMAA e CSM foi mais barato). A cena do carro em Ultra tem p95 de 17 ms — sem folga para a física da Fase 5; vou medir de novo lá.

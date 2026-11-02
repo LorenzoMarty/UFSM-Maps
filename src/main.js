@@ -7,6 +7,8 @@ import { heightAt, surfaceAt, bridges, bridgeOf, TERRAIN, pickTerrain } from './
 import { doors, nearestNode, nodePos, findPath, pathLength, edgeInfo } from './nav.js';
 import { createMinimap } from './minimap.js';
 import { createBench } from './bench.js';
+import { createPost } from './post.js';
+import { createNightLights, addHeadlights } from './nightlights.js';
 import { setAnisotropy } from './textures.js';
 import { VEHICLES, loadVehicle, makeRider, stepVehicle, chaseCamera } from './vehicles.js';
 import { initTouch } from './touch.js';
@@ -15,15 +17,10 @@ import { createEnv, PAL } from './env.js';
 import { makeFacadeMaterial, addWallAttributes } from './facade.js';
 import { addVegetation } from './vegetation.js';
 import { addParking, addParkedCars, addStreetFurniture, addPeople, roofsGeometry, iconFor, arrowsGeometry, addBumps } from './details.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { addStreetLights, crossingsGeometry, addRoofEquipment, domeMesh } from './props.js';
 
 import { $, ACCENT, S, V, camera, env, joy, label, look, norm, orbit, outdoor, renderer, ribbon, scene, vel } from './core.js';
-import { bGeo, bMesh, blockedOut, drapedRoute, flat, glow, labels, landmarks, roofMeshes, smallMeshes, streetLabels, streetPieces, streets, stripGeo, terrainTiles, roadsApi, treeMeshes, triEnd, M } from './world.js';
+import { bGeo, bMesh, blockedOut, drapedRoute, flat, glow, labels, landmarks, roofMeshes, smallMeshes, streetLabels, streetPieces, streets, stripGeo, terrainTiles, roadsApi, treeMeshes, triEnd, M, poleInfo } from './world.js';
 
 
 // ---------- indoor ----------
@@ -101,7 +98,7 @@ function exit() {
 
 // ---------- vehicles ----------
 const WORLD = { blocked: (x, z) => blockedOut(x, z), ground: (x, z, y) => surfaceAt(x, z, y + 1.7) };
-function dropVehicle() { if (V.model) outdoor.remove(V.model); V.model = null; V.kind = null; V.pending = null; V.v = 0; }
+function dropVehicle() { if (V.model) outdoor.remove(V.model); V.model = null; V.kind = null; V.pending = null; V.v = 0; V.lights = null; }
 async function setVehicle(kind) {
   if (S.place !== 'out') return;
   if (kind && kind === V.kind) kind = null; // pressing the same vehicle again = get off
@@ -115,7 +112,7 @@ async function setVehicle(kind) {
   if (V.pending !== kind) return; // user changed their mind while loading
   dropVehicle(); const cfg = VEHICLES[kind]; if (cfg.rider) model.add(makeRider(cfg.rider));
   Object.assign(V, { kind, pending: null, model, x: from.x, z: from.z, yaw: from.yaw, v: 0, steer: 0, pitch: 0, roll: 0, y: surfaceAt(from.x, from.z) });
-  outdoor.add(model); model.position.set(V.x, V.y, V.z); model.rotation.set(0, V.yaw, 0, 'YXZ'); chaseCamera(V, camera, 0, true); setHud();
+  V.lights = kind === 'car' ? addHeadlights(model, cfg.length) : null; outdoor.add(model); env.registerMaterials(model); model.position.set(V.x, V.y, V.z); model.rotation.set(0, V.yaw, 0, 'YXZ'); chaseCamera(V, camera, 0, true); setHud();
 }
 const VORDER = [null, 'scooter', 'bike', 'car'], cycleVehicle = () => setVehicle(VORDER[(VORDER.indexOf(V.kind) + 1) % VORDER.length]);
 function drive(dt, f, r) { stepVehicle(V, f, r, !!keys.Space, dt, WORLD); chaseCamera(V, camera, dt); }
@@ -162,8 +159,13 @@ let lastMove = performance.now();
 addEventListener('pointermove', () => { if (look.isLocked) return; lastMove = performance.now(); document.body.classList.remove('calm'); });
 addEventListener('keydown', (e) => { if (e.code === 'Escape' || e.code === 'Tab') { lastMove = performance.now(); document.body.classList.remove('calm'); } });
 $('layer').onclick = () => setLayer(layer === '3d' ? '2d' : '3d');
-$('theme').onclick = () => { const n = env.theme === 'day' ? 'night' : 'day'; env.setTheme(n); $('theme').textContent = n === 'day' ? '☀ Dia' : '☾ Noite'; $('hourWrap').style.display = n === 'day' ? '' : 'none'; };
+$('theme').onclick = () => env.setTheme(env.theme === 'day' ? 'night' : 'day'); // manual override (use 'Agora' to follow the real clock again)
 $('hour').oninput = (e) => env.setHour(+e.target.value);
+$('hour').value = env.hour;
+$('now').onclick = () => { env.setLive(); $('hour').value = env.hour; };
+$('dof').onchange = (e) => { dofOn = e.target.checked; };
+env.onTheme((t) => { $('theme').textContent = t === 'day' ? '☀ Dia' : '☾ Noite'; });
+setInterval(() => { if (env.live) $('hour').value = env.hour; }, 30000);
 $('quality').onchange = (e) => env.setQuality(e.target.value);
 $('compass').onclick = () => { // face north
   if (S.mode === 'walk') return setYaw(0);
@@ -313,17 +315,11 @@ function move(dt) {
   p.x = Math.max(-1600, Math.min(1600, p.x)); p.z = Math.max(-1600, Math.min(1600, p.z));
 }
 
-// Post-processing (ambient occlusion + light bloom) on 'high' quality only.
-let composer = null;
-function buildComposer() {
-  const w = innerWidth, h = innerHeight, rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
-  composer = new EffectComposer(renderer, rt); composer.addPass(new RenderPass(scene, camera));
-  const ao = new GTAOPass(scene, camera, w, h); ao.output = GTAOPass.OUTPUT.Default; composer.addPass(ao);
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), env.Q.bloom, 0.6, 0.97)); composer.addPass(new OutputPass());
-  composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); // follow the preset's resolution (ultra supersamples)
-}
-addEventListener('resize', () => composer?.setSize(innerWidth, innerHeight));
-$('quality').addEventListener('change', () => { composer?.dispose?.(); composer = null; setAnisotropy(env.Q.aniso); });
+const post = createPost({ renderer, scene, camera, env });
+const nightLights = createNightLights({ parent: outdoor, poles: poleInfo?.points, heightAt });
+let dofOn = false;
+addEventListener('resize', () => post.setSize());
+$('quality').addEventListener('change', () => { setAnisotropy(env.Q.aniso); });
 setAnisotropy(env.Q.aniso); // rebuilt on demand with the new preset
 const minimap = createMinimap({ canvas: $('minimap'), roads, buildings, roadW });
 const bench = createBench({ renderer, camera, orbit, S, V, env, buildings, doors, setMode, setYaw, setVehicle });
@@ -361,7 +357,11 @@ renderer.setAnimationLoop(() => {
   if (frame % 4 === 0) { camera.getWorldDirection(fwd); compassEl.style.setProperty('--r', `${(Math.atan2(fwd.x, -fwd.z) * 180) / Math.PI}deg`); }
   if (frame % 6 === 0 && !V.pending) { door = nearDoor(); const tip = V.kind ? 'W/S acelerar · A/D virar · Espaço freia · 1 volta a pé' : null; hint.style.display = door || tip ? 'block' : 'none'; hint.textContent = door?.text ?? tip ?? ''; }
   bench.tick(dt);
-  bench.frame(() => { if (env.Q.post && S.place === 'out') { if (!composer) buildComposer(); composer.render(); } else renderer.render(scene, camera); });
+  const night = env.theme === 'night'; nightLights.setNight(night && S.place === 'out'); if (V.lights) for (const l of V.lights) l.visible = night; if (frame % 6 === 0) nightLights.update(camera.position);
+  bench.frame(() => {
+    if (post.active && S.place === 'out') post.render(dt, { speed01: V.kind ? Math.min(1, Math.abs(V.v) / VEHICLES[V.kind].vmax) : 0, night, dof: dofOn, focus: V.kind ? camera.position.distanceTo(V.model.position) : 30 });
+    else renderer.render(scene, camera);
+  });
 });
 initTouch({ joy, keys, onAct: () => nearDoor()?.act(), onVehicle: cycleVehicle });
 if (matchMedia('(pointer:coarse)').matches) { env.setQuality('low'); $('quality').value = 'low'; } // touch devices start light
@@ -371,5 +371,5 @@ if (matchMedia('(pointer:coarse)').matches) { env.setQuality('low'); $('quality'
   if (b) { select({ b }); route(); } else if (it) { select(it.d); route(); }
 }
 setHud();
-window.__bench = bench; window.THREE = THREE;
+window.__bench = bench; window.__post = post; window.THREE = THREE;
 window.__app = { roadsApi, terrainTiles, M, doors, getHeight: heightAt, setLayer, setVehicle, V, joy, S, camera, enter, exit, select, route, buildings, orbit, renderer, look, env, scene };
