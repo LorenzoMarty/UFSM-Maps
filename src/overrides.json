@@ -1,0 +1,23 @@
+{
+  "_help": "Manual fixes layered over OSM. buildings: key = OSM id (w123) or exact name; set levels (andares, 3.4 m each) or height (m). arches: key = OSM id; height = apex (m), width/depth = beam section (m).",
+  "buildings": {
+    "Reitoria UFSM": {
+      "levels": 10,
+      "note": "estimate: Pro-reitorias funcionam no 8o e 9o andar (ufsm.br/contato); confirmar"
+    },
+    "Planetário Professor José Mariano da Rocha Filho": {
+      "shape": "dome",
+      "height": 4,
+      "dome": 11,
+      "note": "base 4 m + hemisphere ~11 m; estimate, confirm"
+    }
+  },
+  "arches": {
+    "w182410591": {
+      "height": 14,
+      "width": 1.9,
+      "depth": 1.6,
+      "note": "apex height is an assumption, not surveyed"
+    }
+  }
+}

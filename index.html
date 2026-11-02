@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UFSM Maps 3D</title>
+<style>
+  :root { --bg:#0b1220a6; --fg:#e6edf7; --ac:#4de1c1; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#0b1220; font:13px system-ui,sans-serif; color:var(--fg); }
+  canvas { display:block; }
+  button { background:var(--ac); color:#04211b; border:0; border-radius:9px; padding:6px 11px; font-weight:600; cursor:pointer; font-size:12px; }
+  button.sec { background:#ffffff1f; color:var(--fg); }
+  .panel { position:absolute; background:var(--bg); backdrop-filter:blur(8px); border:1px solid #ffffff1a; border-radius:12px; padding:10px; transition:opacity .4s; }
+  /* top-left: search pill */
+  #search { top:12px; left:12px; width:210px; padding:5px 6px; border-radius:999px; transition:width .2s, opacity .4s; }
+  #search:focus-within { width:320px; border-radius:14px; padding:6px; }
+  #q { width:100%; padding:7px 12px; border-radius:999px; border:0; background:transparent; color:var(--fg); outline:none; font-size:13px; }
+  #results { margin:4px 0 0; padding:0; list-style:none; max-height:260px; overflow:auto; }
+  #results:empty { display:none; }
+  #results li { padding:7px 10px; border-radius:8px; cursor:pointer; }
+  #results li:hover, #results li:focus { background:#ffffff18; outline:none; }
+  #results small { opacity:.6; display:block; }
+  /* top-right: icon toolbar */
+  #hud { position:absolute; top:12px; right:12px; display:flex; gap:6px; align-items:flex-start; transition:opacity .4s; }
+  .bar { display:flex; gap:2px; background:var(--bg); backdrop-filter:blur(8px); border:1px solid #ffffff1a; border-radius:999px; padding:3px; }
+  .ic { width:32px; height:32px; border-radius:50%; margin:0; padding:0; background:transparent; color:var(--fg); font-size:16px; line-height:1; }
+  .ic:hover { background:#ffffff22; } .ic.on, #tRun.on { background:var(--ac); color:#04211b; }
+  #more { position:absolute; top:44px; right:0; width:230px; display:none; flex-direction:column; gap:8px; }
+  #hud.open #more { display:flex; }
+  #more .r { display:flex; gap:6px; align-items:center; justify-content:space-between; }
+  #more .keys { opacity:.65; font-size:11px; line-height:1.5; margin:0; padding-left:14px; }
+  select { background:#ffffff1f; color:var(--fg); border:0; border-radius:8px; padding:5px 6px; font-size:12px; } select option { color:#000; }
+  /* info card */
+  #info { bottom:12px; left:12px; width:268px; display:none; max-height:44vh; overflow:auto; padding:9px 11px; }
+  #info h3 { margin:0 0 2px; font-size:14px; }
+  #info small { display:block; margin-top:2px; opacity:.65; }
+  #info button { padding:5px 10px; margin:7px 6px 0 0; }
+  #info details { margin-top:5px; font-size:12px; } #info summary { cursor:pointer; opacity:.8; } #info ol { margin:4px 0 0; padding-left:18px; } #info li { margin:2px 0; }
+  #hint { bottom:12px; left:50%; transform:translateX(-50%); padding:5px 12px; border-radius:999px; font-size:12px; display:none; white-space:nowrap; }
+  #fade { position:fixed; inset:0; background:#0b1220; opacity:0; pointer-events:none; transition:opacity .35s; }
+  /* bottom-right: compass, minimap, credits */
+  #compass { position:absolute; right:12px; bottom:12px; width:34px; height:34px; border-radius:50%; background:var(--bg); border:1px solid #ffffff2a; cursor:pointer; display:grid; place-items:center; --r:0deg; font-size:12px; }
+  #compass span { display:block; transform:rotate(calc(var(--r) * -1)); font-weight:700; color:#ff6b6b; }
+  #minimap { position:absolute; right:12px; bottom:54px; width:118px; height:118px; border-radius:50%; border:2px solid #ffffffb0; box-shadow:0 3px 14px #0006; display:none; transition:opacity .4s; }
+  #credits { position:absolute; right:52px; bottom:16px; font-size:11px; } #credits summary { list-style:none; cursor:pointer; width:26px; height:26px; border-radius:50%; background:var(--bg); display:grid; place-items:center; opacity:.7; } #credits summary::-webkit-details-marker { display:none; }
+  #credits ul { position:absolute; right:0; bottom:32px; width:330px; margin:0; padding:10px 12px 10px 26px; background:#0b1220e6; border-radius:10px; line-height:1.5; } #credits a { color:var(--ac); }
+  #cross { position:absolute; left:50%; top:50%; width:5px; height:5px; margin:-2px; border-radius:50%; background:#fff8; display:none; pointer-events:none; }
+  /* calm: while walking/driving the controls fade out; move the mouse (or press Esc) to bring them back */
+  body.calm #search, body.calm #hud { opacity:0; pointer-events:none; } body.calm #info { opacity:.3; } body.calm #compass { opacity:.5; }
+  /* touch */
+  #touch { position:fixed; inset:auto 0 0 0; height:0; z-index:5; }
+  #joy { position:fixed; left:20px; bottom:24px; width:112px; height:112px; border-radius:50%; background:#ffffff1a; border:2px solid #ffffff44; touch-action:none; display:grid; place-items:center; }
+  #stick { width:48px; height:48px; border-radius:50%; background:#ffffffa0; pointer-events:none; }
+  #tbtns { position:fixed; right:14px; bottom:190px; display:flex; flex-direction:column; gap:10px; } #tbtns button { width:50px; height:50px; border-radius:50%; font-size:18px; margin:0; touch-action:none; }
+  body.touch #hint { display:none !important; } body.touch #search { width:170px; } body.touch #search:focus-within { width:min(300px,70vw); } body.touch #info { width:min(280px,72vw); bottom:150px; left:8px; max-height:34vh; } body.touch #minimap { bottom:100px; width:96px; height:96px; } body.touch #more .keys { display:none; }
+</style>
+</head>
+<body>
+<div id="search" class="panel">
+  <input id="q" placeholder="🔍 Buscar…" autocomplete="off" aria-label="Buscar prédio, sala, rua ou categoria">
+  <ul id="results"></ul>
+</div>
+<div id="hud">
+  <div id="vehBtns" class="bar" role="group" aria-label="Meio de locomoção"><button class="ic" data-v="" title="A pé (1)">🚶</button><button class="ic" data-v="scooter" title="Patinete (2)">🛴</button><button class="ic" data-v="bike" title="Bicicleta (3)">🚲</button><button class="ic" data-v="car" title="Carro (4)">🚗</button></div>
+  <div class="bar"><button id="toggle" class="ic" title="Caminhar (1ª pessoa)">🚶</button><button id="gear" class="ic" title="Ajustes">⚙</button></div>
+  <div id="more" class="panel">
+    <div class="r"><button id="layer" class="sec">🗺 Mapa 2D</button><button id="theme" class="sec">☀ Dia</button></div>
+    <label class="r" id="hourWrap">Hora <input id="hour" type="range" min="6" max="19" step="0.25" value="14"></label>
+    <label class="r">Qualidade <select id="quality" aria-label="Qualidade gráfica"><option value="low">Baixa</option><option value="med" selected>Média</option><option value="high">Alta</option></select></label>
+    <ul class="keys"><li>1–4: a pé, patinete, bicicleta, carro</li><li>WASD / setas: mover · Shift: correr · Espaço: frear</li><li>Arrastar: olhar · E: entrar/sair · Esc: soltar o mouse</li><li>Duplo clique no mapa: descer ali</li></ul>
+  </div>
+  <span id="mode" hidden></span>
+</div>
+<div id="info" class="panel"></div>
+<div id="hint" class="panel"></div>
+<div id="cross"></div>
+<canvas id="minimap" width="240" height="240" aria-label="Minimapa"></canvas>
+<div id="compass" title="Norte (clique para alinhar)"><span>N</span></div>
+<div id="touch" style="display:none"><div id="joy"><div id="stick"></div></div><div id="tbtns"><button id="tRun">⚡</button><button id="tAct">E</button><button id="tVeh">🛴</button></div></div>
+<details id="credits"><summary title="Créditos">ⓘ</summary><ul>
+  <li>Mapa: © colaboradores do <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL)</li>
+  <li>Carro: “Car Concept” — Khronos Group, <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">glTF-Sample-Assets</a>, CC BY 4.0 (a partir de modelo de domínio público de Unity Fan)</li>
+  <li>Bicicleta: “Bicycle” — Poly by Google, CC BY 3.0, via <a href="https://poly.pizza/m/19VoUuA2pcN" target="_blank" rel="noopener">Poly Pizza</a></li>
+  <li>Patinete: “Scooter” — jeremy, CC BY 3.0, via <a href="https://poly.pizza/m/aQ_Us04oiz1" target="_blank" rel="noopener">Poly Pizza</a></li>
+  <li>Carros estacionados: Quaternius e Kay Lousberg, CC0</li>
+</ul></details>
+<div id="fade"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
