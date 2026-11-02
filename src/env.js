@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { QUALITY, pixelRatioFor } from './quality.js';
 
 // Sun / sky / shadows / theme. Lights and sky live in `outdoor` so interiors are not affected.
 const LAT = (-29.72 * Math.PI) / 180;
@@ -72,11 +73,11 @@ export function createEnv({ renderer, scene, outdoor, camera }) {
     scheduleEnv();
   };
   E.setQuality = (q) => {
-    E.quality = q; const m = { low: [1, 0], med: [1.25, 2048], high: [Math.min(devicePixelRatio, 1.75), 4096] }[q];
-    renderer.setPixelRatio(Math.min(devicePixelRatio, m[0])); renderer.setSize(innerWidth, innerHeight);
-    sun.castShadow = m[1] > 0 && !E.flat;
-    if (m[1] && sun.shadow.mapSize.x !== m[1]) { sun.shadow.map?.dispose(); sun.shadow.map = null; sun.shadow.mapSize.set(m[1], m[1]); }
-    outdoor.traverse((o) => { if (o.userData.tree) o.castShadow = q === 'high' && m[1] > 0; });
+    const Q = QUALITY[q]; E.quality = q; E.Q = Q;
+    renderer.setPixelRatio(pixelRatioFor(q)); renderer.setSize(innerWidth, innerHeight);
+    sun.castShadow = Q.shadowMap > 0 && !E.flat;
+    if (Q.shadowMap && sun.shadow.mapSize.x !== Q.shadowMap) { sun.shadow.map?.dispose(); sun.shadow.map = null; sun.shadow.mapSize.set(Q.shadowMap, Q.shadowMap); }
+    outdoor.traverse((o) => { if (o.userData.tree) o.castShadow = Q.treeShadows && Q.shadowMap > 0; });
     scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
   };
 
