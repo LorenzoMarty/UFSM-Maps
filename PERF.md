@@ -61,5 +61,5 @@ Cenas: `aereo-geral`, `aereo-ct`, `pe-reitoria`, `pe-ct`, `pe-avenida`, `carro-a
 | pe-avenida | 60 | 58 | 2,61 | 7,90 (9,23) | 259 | 9,52M |
 | carro-avenida | 60 | 58 | 5,87 | 10,42 (12,01) | 881 | 13,11M |
 
-Leitura: o orçamento de GPU de um quadro a 60 FPS é 16,7 ms; hoje a cena mais pesada usa ~10,4 ms em Ultra. A cena é limitada por geometria (4,3M triângulos já na Média, dos quais a maior parte é o passe de sombras sobre ~12 mil árvores e a malha de prédios), não por pixels — por isso a resolução 1,5× quase não custou. Triângulos de sombra são o primeiro alvo de otimização (LOD/tiles na Fase 1 e CSM na Fase 3).
+Leitura: o orçamento de GPU de um quadro a 60 FPS é 16,7 ms; hoje a cena mais pesada usa ~10,4 ms em Ultra. A cena é limitada por geometria, não por pixels (a resolução 1,5× quase não custou). A cena estática soma ~2,77M triângulos; as maiores parcelas são as malhas instanciadas de árvores (≈1,1M, sem LOD), o terreno (218 mil por passe) e os carros/adereços; o total medido (4,3M na Média) conta o passe de cor mais o passe de sombras sobre quem projeta sombra. Alvos de otimização: LOD/impostores das árvores e tiles com culling (Fases 1 e 4) e sombras em cascata (Fase 3).
 Smoke test após a refatoração: link compartilhado, busca, mapa 2D, caminhar, bicicleta, tema noite, qualidade Alta e entrada/saída do Centro de Tecnologia sem erros.
