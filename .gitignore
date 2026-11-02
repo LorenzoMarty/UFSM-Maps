@@ -2,3 +2,5 @@ node_modules/
 dist/
 .playwright-mcp/
 *.log
+.tex/
+.cache_models/

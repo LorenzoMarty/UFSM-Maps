@@ -65,3 +65,21 @@ export function domeMesh(b, y, domeH) {
   const r = Math.sqrt(b.area / Math.PI) * 1.02, g = new THREE.SphereGeometry(r, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, domeH / r, 1);
   const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xf2f3f5, roughness: 0.4 })); m.position.set(b.x, y, b.z); m.castShadow = true; return m;
 }
+
+// Manhole covers: instanced flat discs on the lane of the main roads every ~60 m (decal-like, no extra draw call per cover).
+export function addManholes({ outdoor, roadNet, roads, roadW, getHeight }) {
+  const list = [];
+  for (const r of roadNet) {
+    const rd = roads[r.id], w = roadW(rd); if (w < 6 || rd.bridge) continue; let acc = 0, next = 25 + (r.id % 7) * 5;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], L = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / L, nz = (bx - ax) / L;
+      while (next <= acc + L) { const t = (next - acc) / L, side = (list.length % 2 ? 1 : -1) * (w * 0.25); list.push([ax + (bx - ax) * t + nx * side, az + (bz - az) * t + nz * side]); next += 55 + (list.length % 5) * 8; }
+      acc += L;
+    }
+  }
+  if (!list.length) return null;
+  const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.34, 0.34, 0.025, 18), new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.55, metalness: 0.6 }), list.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p2 = new THREE.Vector3();
+  list.forEach(([x, z], i) => mesh.setMatrixAt(i, m.compose(p2.set(x, getHeight(x, z) + 0.045, z), q, s)));
+  outdoor.add(mesh); return { count: list.length };
+}

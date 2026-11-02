@@ -6,6 +6,8 @@ import { buildings, arches, interiors, roads, areas, waters, trees, pois, displa
 import { heightAt, getHeight, surfaceAt, bridges, bridgeOf, TERRAIN, roadNet, junctions, pads } from './terrain.js';
 import { createTerrainTiles } from './terrainTiles.js';
 import { createRoadMeshes } from './roadMesh.js';
+import { TEX } from './textures.js';
+import { makeGroundMaterial, makeAsphaltMaterial, makePbr } from './materials.js';
 import { doors, nearestNode, nodePos, findPath, pathLength, edgeInfo } from './nav.js';
 import { createMinimap } from './minimap.js';
 import { VEHICLES, loadVehicle, makeRider, stepVehicle, chaseCamera } from './vehicles.js';
@@ -20,7 +22,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { addStreetLights, crossingsGeometry, addRoofEquipment, domeMesh } from './props.js';
+import { addStreetLights, crossingsGeometry, addRoofEquipment, domeMesh, addManholes } from './props.js';
 
 import { $, ACCENT, S, env, label, outdoor } from './core.js';
 
@@ -51,6 +53,18 @@ export function groundTexture(half, P) {
   g.strokeStyle = P.water; g.lineWidth = 2.5 * k;
   for (const w of waters) { g.beginPath(); w.pts.forEach((p, i) => (i ? g.lineTo(...T(p)) : g.moveTo(...T(p)))); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+// Splat control (data, not color): R grass, G soil/farm, B gravel/asphalt-ish, none = forest floor, white = water. Drives the terrain shader layers.
+export function splatControl(half) {
+  const SZ = 4096, c = document.createElement('canvas'); c.width = c.height = SZ; const g = c.getContext('2d');
+  const k = SZ / (2 * half), T = ([x, z]) => [(x + half) * k, (z + half) * k];
+  const path = (pts) => { pts.forEach((p, i) => (i ? g.lineTo(...T(p)) : g.moveTo(...T(p)))); g.closePath(); };
+  g.fillStyle = 'rgb(150,100,0)'; g.fillRect(0, 0, SZ, SZ); // unmapped: mostly grass, some bare soil
+  const fill = (kinds, col) => { g.fillStyle = col; g.beginPath(); for (const a of areas) if (kinds.includes(a.kind)) path(a.pts); g.fill(); };
+  fill(['grass', 'pitch'], 'rgb(255,0,0)'); fill(['farm'], 'rgb(0,255,0)'); fill(['parking'], 'rgb(0,0,255)');
+  g.strokeStyle = 'rgb(0,0,255)'; g.lineWidth = 7 * k; g.lineJoin = 'round'; for (const a of areas) if (a.kind === 'track') { g.beginPath(); path(a.pts); g.stroke(); }
+  fill(['forest'], 'rgb(0,0,0)'); fill(['water'], 'rgb(255,255,255)');
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return t;
 }
 // Ground-cover mask (1 m cells): buildings and roads, so trees and street furniture do not stand on them.
 export function buildMask() {
@@ -143,9 +157,9 @@ export const glow = (color, lvl = 1) => new THREE.MeshBasicMaterial({ color, ...
 export const routeMat = glow(ACCENT, 5);
 export const P0 = PAL.day;
 export const M = { // theme-dependent materials
-  asphalt: new THREE.MeshStandardMaterial({ color: P0.asphalt, roughness: 0.92 }),
-  curb: new THREE.MeshStandardMaterial({ color: P0.foot, roughness: 0.9 }), // curbs + sidewalks
-  foot: new THREE.MeshStandardMaterial({ color: P0.foot, roughness: 0.95 }), // footways / cycleways
+  asphalt: makeAsphaltMaterial(), // photo + wheel tracks + patches (materials.js)
+  curb: makePbr('paving', { tone: 1.25 }), // curbs + sidewalks
+  foot: makePbr('paving', { tone: 1.25 }), // footways / cycleways
   mark: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), // painted lines (vertex colors)
   rail: flat(P0.rail, 3), cross: flat(0xf4f4f4, 3),
   pier: new THREE.MeshStandardMaterial({ color: P0.pier, roughness: 0.9 }), edge: new THREE.LineBasicMaterial({ color: P0.edge, transparent: true, opacity: 0.18 }), far: new THREE.MeshBasicMaterial({ color: P0.far }),
@@ -156,14 +170,7 @@ export function drapedRoute(p) { return new THREE.Mesh(stripGeo([[p.map((q) => [
 
 {
   // terrain: 128 m tiles x 3 LODs from the graded heightfield, land-cover texture draped over it
-  groundMat = new THREE.MeshStandardMaterial({ map: groundTexture(TERRAIN.half, P0), roughness: 1 });
-  groundMat.onBeforeCompile = (sh) => { // cheap noise: breaks up the flat color of the land cover (grass tones, dirt)
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hh(i), hh(i + vec2(1, 0)), f.x), mix(hh(i + vec2(0, 1)), hh(i + vec2(1, 1)), f.x), f.y); }`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-{ vec2 q = vMapUv * 420.0; float nz = vn(q) * 0.5 + vn(q * 3.3) * 0.3 + vn(q * 11.0) * 0.2; diffuseColor.rgb *= 0.86 + 0.28 * nz; }`);
-  };
+  groundMat = makeGroundMaterial({ tint: groundTexture(TERRAIN.half, P0), control: splatControl(TERRAIN.half), mapMeters: 2 * TERRAIN.half });
   terrainTiles = createTerrainTiles({ parent: outdoor, material: groundMat }); terrainTiles.update(new THREE.Vector3(0, 500, 520), 1e9);
   const far = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000), M.far);
   far.rotation.x = -Math.PI / 2; far.position.y = TERRAIN.min - 1; outdoor.add(far);
@@ -240,6 +247,7 @@ float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); 
   window.__veg = addVegetation({ outdoor, heightAt, areas, trees, roads, roadW, blocked: blockedCell, inPoly }); treeMeshes.push(...window.__veg.meshes);
   mark(smallMeshes, () => addStreetLights({ outdoor, heightAt, roads, roadW, blocked: blockedCell }));
   mark(smallMeshes, () => addRoofEquipment({ outdoor, buildings, inPoly, topOf: (b) => b.top }));
+  mark(smallMeshes, () => addManholes({ outdoor, roadNet, roads, roadW, getHeight }));
   mark(smallMeshes, () => addBumps({ outdoor, pois, roads, heightAt, roadW }));
   window.__detail = { parking: mark(smallMeshes, () => addParking({ outdoor, areas, heightAt, blocked: blockedCell })), furniture: mark(smallMeshes, () => addStreetFurniture({ outdoor, pois, roads, heightAt, roadW })), people: mark(smallMeshes, () => addPeople({ outdoor, roads, heightAt })) };
   addParkedCars({ outdoor, list: window.__detail.parking.list, heightAt, onReady: (ms) => { for (let i = smallMeshes.length - 1; i >= 0; i--) if (smallMeshes[i].userData.cars) smallMeshes.splice(i, 1); smallMeshes.push(...ms); } });
@@ -249,7 +257,7 @@ float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); 
 }
 export function applyTheme(t) {
   const P = PAL[t];
-  M.asphalt.color.setHex(P.asphalt); M.curb.color.setHex(P.foot); M.foot.color.setHex(P.foot); M.rail.color.setHex(P.rail);
+  M.rail.color.setHex(P.rail); if (bMesh) bMesh.material.userData.uNight.value = t === 'night' ? 1 : 0; // facade windows light up at night
   M.pier.color.setHex(P.pier); M.edge.color.setHex(P.edge); M.edge.opacity = t === 'day' ? 0.18 : 0.3; M.far.color.setHex(P.far); M.water.color.set(P.water);
   groundMat.map?.dispose(); groundMat.map = groundTexture(TERRAIN.half, P); groundMat.needsUpdate = true;
 }

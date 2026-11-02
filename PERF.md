@@ -84,3 +84,23 @@ Entregue: `scripts/build-world.mjs` (offline, 3 s: `npm run build:world`), `src/
 
 Bench (Média / Ultra, mesmas 6 cenas): Média GPU ms 5,3–6,5 (antes 6,5–8,3); Ultra GPU ms 10,3–15,1 (antes 7,8–10,4 — mais draw calls no passe de AO; ver Fase 3). Draw calls Média 222–732 (antes 117–522). Geometrias 276–650.
 Limites conhecidos: cruzamentos ainda são sobreposição de fitas planas de mesma cota (sem polígono único); em 99 % das amostras a borda está a < 20 cm, mas junções de 3+ vias com larguras diferentes podem mostrar degraus; o DEM continua com 30 m de resolução real.
+
+## Fase 2 — texturas e materiais PBR (02/11/2026)
+
+Entregue: 9 conjuntos CC0 do ambientCG (asfalto, grama, solo, cascalho, rocha, solo de mata, paralelepípedo, concreto, tijolo) compactados **offline para KTX2/Basis** (`npm run build:textures`, 18 arquivos, ~15 MB no total: albedo ETC1S com rugosidade no canal alfa e AO embutido; normal UASTC 1K); `KTX2Loader` com anisotropia por qualidade (2/4/8/16).
+- **Terreno:** splat de 5 camadas (grama, solo/lavoura, cascalho/estacionamento, chão de mata, rocha) guiado por mapa de controle (uso do solo) + inclinação; rocha em **triplanar** nos taludes (> ~40°); anti-repetição (2ª amostra em outra escala), ruído macro, cor de cada categoria vem do mapa de matiz da paleta.
+- **Asfalto:** foto + trilhas de roda por faixa, sujeira junto ao meio-fio, remendos e granulado (shader), 4 m por tile; calçadas e caminhos em paralelepípedo; **bueiros** instanciados a cada ~60 m.
+- **Prédios:** concreto/tijolo triplanar (por tipo) tingidos pelo tom OSM; janelas por andar; embasamento em concreto liso; **janelas acesas à noite** (emissivo aleatório por janela).
+- Problemas achados e corrigidos: palavra reservada `patch` em GLSL; `onBeforeCompile` não enxerga o corpo dos chunks (substituí os `#include`); normal map com UV 14:1 nas faces do meio-fio; textura de concreto gerando xadrez em caminhos finos (trocada por paralelepípedo).
+- Não feito nesta fase: decals por `DecalGeometry` (usei shader + instâncias), parallax/height, texturas de telhado por tipo.
+
+| Cena | Média FPS / GPU ms | Ultra FPS / GPU ms | Calls (Média / Ultra) | Triângulos (Média) |
+|---|---|---|---|---|
+| aereo-geral | 60 / 8,19 | 60 / 14,06 | 269 / 563 | 0,78M |
+| aereo-ct | 60 / 9,02 | 60 / 16,36 | 257 / 539 | 4,38M |
+| pe-reitoria | 60 / 7,84 | 60 / 14,47 | 251 / 527 | 4,37M |
+| pe-ct | 60 / 7,14 | 60 / 14,53 | 239 / 503 | 4,39M |
+| pe-avenida | 60 / 7,33 | 60 / 13,51 | 223 / 471 | 4,39M |
+| carro-avenida | 60 / 8,23 | **53 (1 % pior 46)** / 18,10 | 734 / 1199 | 7,65M |
+
+Leitura: o PBR custou ~2–3 ms de GPU na Média e ~3–4 ms no Ultra (antes 10,3–15,1 → agora 13,5–18,1). No Ultra a cena do carro já passou do orçamento de 16,7 ms; a Fase 3 troca o supersample 1,5× por TAA/SMAA e corta o que não couber. Memória: 770 geometrias, 244 texturas, heap JS ~420 MB (dois canvases 4096² de uso do solo = 128 MB; sairão na Fase 4 com o splat por tile).

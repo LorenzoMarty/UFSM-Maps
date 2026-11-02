@@ -36,29 +36,29 @@ export function createRoadMeshes({ parent, roads, roadW, ROAD_W, roadNet, juncti
     if (r.crossing) return; // zebra bars are drawn separately
     if (r.bridge) { const b = bridgeOf.get(r); if (!b) return; add(resample(r.pts, 2, (x, z) => b.yAt(x, z)), { kind: 'car', a: roadW(r) / 2, walk: false, mark: true, oneway: r.oneway, bridge: true }); return; }
     if (ROAD_W[r.type]) { const n = netById.get(ri); if (!n) return; const w = roadW(r); add(n.pts, { kind: 'car', a: w / 2, walk: w >= 6, mark: w >= 6, oneway: r.oneway }); return; }
-    add(resample(r.pts, 3, (x, z) => getHeight(x, z) + 0.04), { kind: 'foot', a: (r.type === 'cycleway' ? 2 : r.type === 'steps' ? 1.2 : 1.6) / 2 });
+    add(resample(r.pts, 1, (x, z) => getHeight(x, z) + 0.06), { kind: 'foot', a: (r.type === 'cycleway' ? 2 : r.type === 'steps' ? 1.2 : 1.6) / 2 });
   });
   // ---- geometry buffers
-  const mkbuf = () => ({ p: [], n: [], u: [], c: [] });
-  const tri = (b, A, B, C, nrm, uvs, col) => {
+  const mkbuf = () => ({ p: [], n: [], u: [], c: [], l: [] });
+  const tri = (b, A, B, C, nrm, uvs, col, lats) => {
     const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
-    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx, flip = cx * nrm[0] + cy * nrm[1] + cz * nrm[2] < 0, T = flip ? [A, C, B] : [A, B, C], U = flip ? [uvs[0], uvs[2], uvs[1]] : uvs;
-    for (let k = 0; k < 3; k++) { b.p.push(...T[k]); b.n.push(...nrm); b.u.push(...U[k]); if (col) b.c.push(...col); }
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx, flip = cx * nrm[0] + cy * nrm[1] + cz * nrm[2] < 0, T = flip ? [A, C, B] : [A, B, C], U = flip ? [uvs[0], uvs[2], uvs[1]] : uvs, LT = lats && (flip ? [lats[0], lats[2], lats[1]] : lats);
+    for (let k = 0; k < 3; k++) { b.p.push(...T[k]); b.n.push(...nrm); b.u.push(...U[k]); if (col) b.c.push(...col); if (LT) b.l.push(...LT[k]); }
   };
-  const quad = (b, A, B, C, D, nrm, uA, uB, uC, uD, col) => { tri(b, A, B, C, nrm, [uA, uB, uC], col); tri(b, A, C, D, nrm, [uA, uC, uD], col); };
+  const quad = (b, A, B, C, D, nrm, uA, uB, uC, uD, col, lt) => { tri(b, A, B, C, nrm, [uA, uB, uC], col, lt && [lt[0], lt[1], lt[2]]); tri(b, A, C, D, nrm, [uA, uC, uD], col, lt && [lt[0], lt[2], lt[3]]); };
   const P = (r, i, off, y) => V(r.pts[i][0] + r.lat[i * 2] * off * r.sc[i], y, r.pts[i][1] + r.lat[i * 2 + 1] * off * r.sc[i]);
   const UP = [0, 1, 0], YEL = [0.89, 0.72, 0.23], WHT = [0.95, 0.95, 0.95];
 
   function segNear(R_, r, i, B) { // one 2 m segment between samples i and i+1
     const j = i + 1, a = r.a, y0 = r.pts[i][2], y1 = r.pts[j][2], bridge = r.bridge, yA0 = bridge ? y0 : y0 + ROAD, yA1 = bridge ? y1 : y1 + ROAD;
     const s0 = r.cum[i], s1 = r.cum[j], mx = (r.pts[i][0] + r.pts[j][0]) / 2, mz = (r.pts[i][1] + r.pts[j][1]) / 2, inJ = nearJ(mx, mz);
-    if (r.kind === 'foot') { quad(B.foot, P(r, i, -a, y0 + 0.04), P(r, i, a, y0 + 0.04), P(r, j, a, y1 + 0.04), P(r, j, -a, y1 + 0.04), UP, [0, s0 / 3], [1, s0 / 3], [1, s1 / 3], [0, s1 / 3]); return; }
-    quad(B.asphalt, P(r, i, -a, yA0), P(r, i, a, yA0), P(r, j, a, yA1), P(r, j, -a, yA1), UP, [0, s0 / 4], [a / 2, s0 / 4], [a / 2, s1 / 4], [0, s1 / 4]);
+    if (r.kind === 'foot') { quad(B.foot, P(r, i, -a, y0), P(r, i, a, y0), P(r, j, a, y1), P(r, j, -a, y1), UP, [0, s0 / 3], [a * 2 / 3, s0 / 3], [a * 2 / 3, s1 / 3], [0, s1 / 3]); return; } // 3 m per texture tile on both axes
+    quad(B.asphalt, P(r, i, -a, yA0), P(r, i, a, yA0), P(r, j, a, yA1), P(r, j, -a, yA1), UP, [0, s0 / 4], [a / 2, s0 / 4], [a / 2, s1 / 4], [0, s1 / 4], null, [[-a, a], [a, a], [a, a], [-a, a]]);
     if (r.walk && !inJ) for (const sg of [-1, 1]) {
       const o1 = sg * a, o2 = sg * (a + SW_W), yS0 = y0 + CURB + ROAD, yS1 = y1 + CURB + ROAD, lat = sg;
-      quad(B.walk, P(r, i, o1, yA0), P(r, j, o1, yA1), P(r, j, o1, yS1), P(r, i, o1, yS0), [-lat * r.lat[i * 2], 0, -lat * r.lat[i * 2 + 1]], [0, 0], [1, 0], [1, 1], [0, 1]); // curb face (toward the road)
+      quad(B.walk, P(r, i, o1, yA0), P(r, j, o1, yA1), P(r, j, o1, yS1), P(r, i, o1, yS0), [-lat * r.lat[i * 2], 0, -lat * r.lat[i * 2 + 1]], [s0 / 2, 0.42], [s1 / 2, 0.42], [s1 / 2, 0.42 + CURB / 2], [s0 / 2, 0.42 + CURB / 2]); // curb face (toward the road); uv at the same texel density as the top
       quad(B.walk, P(r, i, o1, yS0), P(r, i, o2, yS0), P(r, j, o2, yS1), P(r, j, o1, yS1), UP, [0, s0 / 2], [1, s0 / 2], [1, s1 / 2], [0, s1 / 2]); // sidewalk top
-      quad(B.walk, P(r, i, o2, yS0), P(r, j, o2, yS1), P(r, j, o2, y1), P(r, i, o2, y0), [lat * r.lat[i * 2], 0, lat * r.lat[i * 2 + 1]], [0, 0], [1, 0], [1, 1], [0, 1]); // outer face
+      quad(B.walk, P(r, i, o2, yS0), P(r, j, o2, yS1), P(r, j, o2, y1), P(r, i, o2, y0), [lat * r.lat[i * 2], 0, lat * r.lat[i * 2 + 1]], [s0 / 2, 0.42], [s1 / 2, 0.42], [s1 / 2, 0.42 + CURB / 2], [s0 / 2, 0.42 + CURB / 2]); // outer face
     }
     if (r.mark && !inJ && !nearJ(mx, mz, 3)) {
       const line = (off, wd, col) => quad(B.mark, P(r, i, off - wd / 2, yA0 + 0.02), P(r, i, off + wd / 2, yA0 + 0.02), P(r, j, off + wd / 2, yA1 + 0.02), P(r, j, off - wd / 2, yA1 + 0.02), UP, [0, 0], [1, 0], [1, 1], [0, 1], col);
@@ -68,7 +68,7 @@ export function createRoadMeshes({ parent, roads, roadW, ROAD_W, roadNet, juncti
   const toMesh = (B, mat, name) => {
     if (!B.p.length) return null; const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(B.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(B.u, 2));
-    if (B.c.length) g.setAttribute('color', new THREE.Float32BufferAttribute(B.c, 3)); g.computeBoundingSphere();
+    if (B.c.length) g.setAttribute('color', new THREE.Float32BufferAttribute(B.c, 3)); if (B.l.length) g.setAttribute('lat', new THREE.Float32BufferAttribute(B.l, 2)); g.computeBoundingSphere();
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.name = name; m.matrixAutoUpdate = false; return m;
   };
   // ---- assign segments to near tiles; build far cells now

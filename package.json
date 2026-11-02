@@ -9,7 +9,8 @@
     "build": "vite build",
     "check": "node check.mjs",
     "build:world": "node scripts/build-world.mjs",
-    "audit:world": "node scripts/audit-world.mjs"
+    "audit:world": "node scripts/audit-world.mjs",
+    "build:textures": "node scripts/build-textures.mjs"
   },
   "keywords": [],
   "author": "",
@@ -20,6 +21,8 @@
     "vite": "^8.3.5"
   },
   "devDependencies": {
+    "jpeg-js": "^0.4.4",
+    "ktx2-encoder": "^0.6.0",
     "pngjs": "^7.0.0"
   }
 }

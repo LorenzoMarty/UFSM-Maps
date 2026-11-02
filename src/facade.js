@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TEX } from './textures.js';
 
 // Procedural facades: windows per floor (3.4 m) and 3.2 m bay, slab lines, concrete roofs.
 // Geometry needs `wuv` (u = meters along the wall, v = height above base; v < 0 marks roof/bottom) and `fkind`
@@ -28,19 +29,27 @@ export function addWallAttributes(geo, y0, kind, seed, pts) {
 
 export function makeFacadeMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+  m.userData.uNight = { value: 0 };
   m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uNight: m.userData.uNight, uConc: { value: TEX.concrete.a }, uBrick: { value: TEX.brick.a } });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 wuv; attribute float fkind; varying vec2 vW; flat varying float vK;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = wuv; vK = fkind;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 wuv; attribute float fkind; varying vec2 vW; flat varying float vK; varying vec3 vWP; varying vec3 vWN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = wuv; vK = fkind; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec2 vW; flat varying float vK;
-float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+varying vec2 vW; flat varying float vK; varying vec3 vWP; varying vec3 vWN; uniform float uNight; uniform sampler2D uConc, uBrick;
+float gWin = 0.0, gLit = 0.0;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 triS(sampler2D t, vec3 p, vec3 n, float s){ vec3 w = pow(abs(n), vec3(6.0)); w /= (w.x + w.y + w.z); return texture2D(t, p.zy * s).rgb * w.x + texture2D(t, p.xz * s).rgb * w.y + texture2D(t, p.xy * s).rgb * w.z; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
   float kind = floor(vK), seed = fract(vK);
+  vec3 n = normalize(vWN), tone = diffuseColor.rgb;
+  // photographic material: brick for houses/schools, concrete for the rest; the OSM-derived tone only tints it
+  vec3 tx = kind > 0.5 && kind < 1.5 ? triS(uBrick, vWP, n, 0.33) : triS(uConc, vWP, n, 0.33);
+  diffuseColor.rgb = tx * mix(vec3(1.0), tone / 0.78, 0.55) * 1.35;
   if (vW.y < 0.0) {
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.52, 0.53, 0.56), 0.8) * (0.92 + 0.12 * h21(floor(gl_FragCoord.xy * 0.0) + seed));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.52, 0.53, 0.56) * (0.9 + 0.2 * h21(floor(vWP.xz * 0.5))), 0.7);
   } else if (kind < 1.5) {
     float rowF = vW.y / 3.4, row = floor(rowF), fy = fract(rowF);
     float colF = vW.x / 3.2, col = floor(colF), fx = fract(colF);
@@ -53,8 +62,10 @@ float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float cov = mix(wy * wx, 0.42, smoothstep(0.25, 0.7, fw));
     diffuseColor.rgb = mix(diffuseColor.rgb, glass, cov * 0.92 * fade);
     diffuseColor.rgb *= 1.0 - 0.12 * step(fy, 0.07) * fade;
+    gWin = wy * wx * fade; gLit = step(0.55, h21(vec2(row, col) + seed * 91.0));
   }
-}`);
+}`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uNight * gWin * gLit * vec3(1.0, 0.78, 0.45) * 1.6;');
   };
   return m;
 }

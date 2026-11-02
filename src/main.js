@@ -7,6 +7,7 @@ import { heightAt, surfaceAt, bridges, bridgeOf, TERRAIN, pickTerrain } from './
 import { doors, nearestNode, nodePos, findPath, pathLength, edgeInfo } from './nav.js';
 import { createMinimap } from './minimap.js';
 import { createBench } from './bench.js';
+import { setAnisotropy } from './textures.js';
 import { VEHICLES, loadVehicle, makeRider, stepVehicle, chaseCamera } from './vehicles.js';
 import { initTouch } from './touch.js';
 import { buildSteps } from './steps.js';
@@ -22,7 +23,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { addStreetLights, crossingsGeometry, addRoofEquipment, domeMesh } from './props.js';
 
 import { $, ACCENT, S, V, camera, env, joy, label, look, norm, orbit, outdoor, renderer, ribbon, scene, vel } from './core.js';
-import { bGeo, bMesh, blockedOut, drapedRoute, flat, glow, labels, landmarks, roofMeshes, smallMeshes, streetLabels, streetPieces, streets, stripGeo, terrainTiles, roadsApi, treeMeshes, triEnd } from './world.js';
+import { bGeo, bMesh, blockedOut, drapedRoute, flat, glow, labels, landmarks, roofMeshes, smallMeshes, streetLabels, streetPieces, streets, stripGeo, terrainTiles, roadsApi, treeMeshes, triEnd, M } from './world.js';
 
 
 // ---------- indoor ----------
@@ -322,7 +323,8 @@ function buildComposer() {
   composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); // follow the preset's resolution (ultra supersamples)
 }
 addEventListener('resize', () => composer?.setSize(innerWidth, innerHeight));
-$('quality').addEventListener('change', () => { composer?.dispose?.(); composer = null; }); // rebuilt on demand with the new preset
+$('quality').addEventListener('change', () => { composer?.dispose?.(); composer = null; setAnisotropy(env.Q.aniso); });
+setAnisotropy(env.Q.aniso); // rebuilt on demand with the new preset
 const minimap = createMinimap({ canvas: $('minimap'), roads, buildings, roadW });
 const bench = createBench({ renderer, camera, orbit, S, V, env, buildings, doors, setMode, setYaw, setVehicle });
 const hint = $('hint'); const compassEl = $('compass'); let last = performance.now();
@@ -369,5 +371,5 @@ if (matchMedia('(pointer:coarse)').matches) { env.setQuality('low'); $('quality'
   if (b) { select({ b }); route(); } else if (it) { select(it.d); route(); }
 }
 setHud();
-window.__bench = bench;
-window.__app = { setLayer, setVehicle, V, joy, S, camera, enter, exit, select, route, buildings, orbit, renderer, look, env, scene };
+window.__bench = bench; window.THREE = THREE;
+window.__app = { roadsApi, terrainTiles, M, doors, getHeight: heightAt, setLayer, setVehicle, V, joy, S, camera, enter, exit, select, route, buildings, orbit, renderer, look, env, scene };
