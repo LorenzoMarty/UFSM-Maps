@@ -35,7 +35,7 @@ export function addParking({ outdoor, areas, heightAt, blocked }) {
         const ok = [[0, 0], [W, 0], [0, D], [W, D]].every(([du, dv]) => { const [x, z] = to(u + du, row + dv); return inPoly(a.pts, x, z); });
         if (!ok) { prev = false; continue; }
         const [cx, cz] = to(u + W / 2, row + D / 2); if (blocked(cx, cz)) { prev = false; continue; }
-        const line = (uu) => { const [ax, az] = to(uu, row), [bx, bz] = to(uu, row + D), nx = (-s * 0.07), nz = c * 0.07, ya = heightAt(ax, az) + 0.22, yb = heightAt(bx, bz) + 0.22; pos.push(ax - nx, ya, az - nz, ax + nx, ya, az + nz, bx + nx, yb, bz + nz, ax - nx, ya, az - nz, bx + nx, yb, bz + nz, bx - nx, yb, bz - nz); };
+        const line = (uu) => { const [ax, az] = to(uu, row), [bx, bz] = to(uu, row + D), nx = (-s * 0.07), nz = c * 0.07, ya = heightAt(ax, az) + 0.06, yb = heightAt(bx, bz) + 0.06; pos.push(ax - nx, ya, az - nz, ax + nx, ya, az + nz, bx + nx, yb, bz + nz, ax - nx, ya, az - nz, bx + nx, yb, bz + nz, bx - nx, yb, bz - nz); };
         if (!prev) line(u); line(u + W); prev = true;
         if (rnd() < 0.55) cars.push([cx, cz, ang + (rnd() < 0.5 ? 0 : Math.PI), rnd()]);
       }
@@ -180,7 +180,7 @@ export function arrowsGeometry(roads, heightAt, roadW) {
     for (let i = 1; i < r.pts.length; i++) {
       const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], L = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / L, dz = (bz - az) / L, nx = -dz, nz = dx;
       while (next <= acc + L) {
-        const t = (next - acc) / L, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = heightAt(x, z) + 0.44, P = (a, b) => [x + dx * a + nx * b, y, z + dz * a + nz * b];
+        const t = (next - acc) / L, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = heightAt(x, z) + 0.07, P = (a, b) => [x + dx * a + nx * b, y, z + dz * a + nz * b];
         tri(P(1.5, 0), P(-0.7, 0.85), P(-0.7, -0.85)); tri(P(-0.7, 0.18), P(-2.4, 0.18), P(-2.4, -0.18)); tri(P(-0.7, 0.18), P(-2.4, -0.18), P(-0.7, -0.18));
         next += 55;
       }
@@ -195,6 +195,6 @@ export function addBumps({ outdoor, pois, roads, heightAt, roadW }) {
   const list = pois.filter((p) => p.kind === 'bump'); if (!list.length) return null;
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.14, 0.7), new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.6 }), list.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-  list.forEach((o, i) => { const { dir, w } = nearestRoadDir(roads, o.x, o.z, roadW); mesh.setMatrixAt(i, m.compose(p.set(o.x, heightAt(o.x, o.z) + 0.42, o.z), q.setFromAxisAngle(up, -(dir + Math.PI / 2)), s.set(Math.max(w, 3), 1, 1))); });
+  list.forEach((o, i) => { const { dir, w } = nearestRoadDir(roads, o.x, o.z, roadW); mesh.setMatrixAt(i, m.compose(p.set(o.x, heightAt(o.x, o.z) + 0.1, o.z), q.setFromAxisAngle(up, -(dir + Math.PI / 2)), s.set(Math.max(w, 3), 1, 1))); });
   mesh.receiveShadow = true; outdoor.add(mesh); return { count: list.length };
 }

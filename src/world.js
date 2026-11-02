@@ -3,7 +3,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
 import { buildings, arches, interiors, roads, areas, waters, trees, pois, displayName, ROAD_W, roadW } from './data.js';
-import { heightAt, surfaceAt, bridges, bridgeOf, TERRAIN } from './terrain.js';
+import { heightAt, getHeight, surfaceAt, bridges, bridgeOf, TERRAIN, roadNet, junctions, pads } from './terrain.js';
+import { createTerrainTiles } from './terrainTiles.js';
+import { createRoadMeshes } from './roadMesh.js';
 import { doors, nearestNode, nodePos, findPath, pathLength, edgeInfo } from './nav.js';
 import { createMinimap } from './minimap.js';
 import { VEHICLES, loadVehicle, makeRider, stepVehicle, chaseCamera } from './vehicles.js';
@@ -107,7 +109,7 @@ export const smallMeshes = [], treeMeshes = [], roofMeshes = []; // toggled by d
 export const mark = (list, fn) => { const n0 = outdoor.children.length, r = fn(); for (let i = n0; i < outdoor.children.length; i++) list.push(outdoor.children[i]); return r; };
 export const polys = []; // collision: building outlines
 export const bGeo = new Map(), triEnd = [];
-export let bMesh, terrainMesh;
+export let bMesh, terrainTiles, roadsApi;
 export const rw = roadW;
 export const deckFn = (r) => (r.bridge ? bridgeOf.get(r)?.yAt : undefined);
 export const streetPieces = new Map();
@@ -141,24 +143,20 @@ export const glow = (color, lvl = 1) => new THREE.MeshBasicMaterial({ color, ...
 export const routeMat = glow(ACCENT, 5);
 export const P0 = PAL.day;
 export const M = { // theme-dependent materials
-  curb: flat(P0.curb, 1), asphalt: flat(P0.asphalt, 2), center: flat(P0.center, 3), foot: flat(P0.foot, 2), rail: flat(P0.rail, 3), cross: flat(0xf4f4f4, 3), edgeLine: flat(0xeeeeee, 3),
+  asphalt: new THREE.MeshStandardMaterial({ color: P0.asphalt, roughness: 0.92 }),
+  curb: new THREE.MeshStandardMaterial({ color: P0.foot, roughness: 0.9 }), // curbs + sidewalks
+  foot: new THREE.MeshStandardMaterial({ color: P0.foot, roughness: 0.95 }), // footways / cycleways
+  mark: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), // painted lines (vertex colors)
+  rail: flat(P0.rail, 3), cross: flat(0xf4f4f4, 3),
   pier: new THREE.MeshStandardMaterial({ color: P0.pier, roughness: 0.9 }), edge: new THREE.LineBasicMaterial({ color: P0.edge, transparent: true, opacity: 0.18 }), far: new THREE.MeshBasicMaterial({ color: P0.far }),
   water: new THREE.MeshStandardMaterial({ color: P0.water, roughness: 0.05, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
 };
 export let groundMat;
-export function drapedRoute(p) { return new THREE.Mesh(stripGeo([[p.map((q) => [q.x, q.z]), 1.8]], 0.6, (x, z) => surfaceAt(x, z)), routeMat); }
+export function drapedRoute(p) { return new THREE.Mesh(stripGeo([[p.map((q) => [q.x, q.z]), 1.8]], 0.15, (x, z) => surfaceAt(x, z)), routeMat); }
 
 {
-  // terrain: heightmap grid, land cover texture, soft vertex tint
-  const { half, n, min, max } = TERRAIN, tg = new THREE.PlaneGeometry(2 * half, 2 * half, n - 1, n - 1);
-  tg.rotateX(-Math.PI / 2);
-  const tp = tg.attributes.position, col = new Float32Array(tp.count * 3), lo = new THREE.Color(0xcfd5de), hi = new THREE.Color(0xffffff), c = new THREE.Color();
-  for (let i = 0; i < tp.count; i++) {
-    const y = heightAt(tp.getX(i), tp.getZ(i)); tp.setY(i, y);
-    c.copy(lo).lerp(hi, (y - min) / (max - min || 1)); col.set([c.r, c.g, c.b], i * 3);
-  }
-  tg.setAttribute('color', new THREE.BufferAttribute(col, 3)); tg.computeVertexNormals();
-  groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: groundTexture(half, P0), roughness: 1 });
+  // terrain: 128 m tiles x 3 LODs from the graded heightfield, land-cover texture draped over it
+  groundMat = new THREE.MeshStandardMaterial({ map: groundTexture(TERRAIN.half, P0), roughness: 1 });
   groundMat.onBeforeCompile = (sh) => { // cheap noise: breaks up the flat color of the land cover (grass tones, dirt)
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -166,19 +164,15 @@ float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); 
       .replace('#include <map_fragment>', `#include <map_fragment>
 { vec2 q = vMapUv * 420.0; float nz = vn(q) * 0.5 + vn(q * 3.3) * 0.3 + vn(q * 11.0) * 0.2; diffuseColor.rgb *= 0.86 + 0.28 * nz; }`);
   };
-  terrainMesh = new THREE.Mesh(tg, groundMat); terrainMesh.receiveShadow = true; outdoor.add(terrainMesh);
+  terrainTiles = createTerrainTiles({ parent: outdoor, material: groundMat }); terrainTiles.update(new THREE.Vector3(0, 500, 520), 1e9);
   const far = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000), M.far);
-  far.rotation.x = -Math.PI / 2; far.position.y = min - 1; outdoor.add(far);
-  // streets: curb outline < asphalt < center line; footways separate
-  const car = roads.filter((r) => ROAD_W[r.type]), foot = roads.filter((r) => !ROAD_W[r.type]);
+  far.rotation.x = -Math.PI / 2; far.position.y = TERRAIN.min - 1; outdoor.add(far);
+  // streets: real cross-section ribbons on the graded network (see roadMesh.js)
+  const car = roads.filter((r) => ROAD_W[r.type]);
+  roadsApi = createRoadMeshes({ parent: outdoor, roads, roadW, ROAD_W, roadNet, junctions, getHeight, bridgeOf, mats: { asphalt: M.asphalt, walk: M.curb, mark: M.mark, foot: M.foot }, half: TERRAIN.half });
+  roadsApi.update(new THREE.Vector3(0, 0, 0)); roadsApi.update(new THREE.Vector3(0, 500, 520));
   const road = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; outdoor.add(m); };
-  road(stripGeo(car.map((r) => [r.pts, rw(r) + 1, deckFn(r)]), 0.3), M.curb);
-  road(stripGeo(car.map((r) => [r.pts, rw(r), deckFn(r)]), 0.36), M.asphalt);
-  road(stripGeo(car.filter((r) => rw(r) >= 6 && !r.oneway).map((r) => [r.pts, 0.25, deckFn(r)]), 0.42), M.center);
-  const sides = []; for (const r of car) if (rw(r) >= 6 && !r.bridge) for (const sg of [-1, 1]) sides.push([offsetPts(r.pts, sg * (rw(r) / 2 - 0.35)), 0.16]);
-  road(stripGeo(sides, 0.40), M.edgeLine);
-  road(stripGeo(foot.filter((r) => !r.crossing).map((r) => [r.pts, r.type === 'cycleway' ? 2 : r.type === 'steps' ? 1.2 : 1.6, deckFn(r)]), 0.33), M.foot);
-  const zg = crossingsGeometry(roads, heightAt, 0.46); zg.setAttribute('normal', new THREE.Float32BufferAttribute(Float32Array.from(zg.attributes.position.array, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); road(zg, M.cross);
+  const zg = crossingsGeometry(roads, heightAt, 0.07); zg.setAttribute('normal', new THREE.Float32BufferAttribute(Float32Array.from(zg.attributes.position.array, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); road(zg, M.cross);
   road(arrowsGeometry(roads, heightAt, roadW), M.cross);
   // water: calm reflective surface at the mean shore height (ponds) + thin strips (streams)
   for (const a of areas) if (a.kind === 'water') {
@@ -213,25 +207,28 @@ float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); 
   const solid = [], edges = [], tc = new THREE.Color();
   const TONES = [0xe2ddd0, 0xd6d0c0, 0xcfc8b6, 0xe8e4d8, 0xc9c2b0, 0xd9cdb8], BRICK = [0xb8775a, 0xa9694e, 0xc08566];
   for (const b of buildings) {
-    const xs = b.pts.map((p) => p[0]), zs = b.pts.map((p) => p[1]), hs = b.pts.map((p) => heightAt(p[0], p[1]));
-    const y0 = Math.min(...hs) - 0.5, depth = Math.max(...hs) - y0 + b.h;
-    const geo = new THREE.ExtrudeGeometry(new THREE.Shape(b.pts.map(([x, z]) => new THREE.Vector2(x, -z))), { depth, bevelEnabled: false });
-    geo.rotateX(-Math.PI / 2); geo.translate(0, y0, 0); geo.deleteAttribute('uv');
-    const cnt = geo.attributes.position.count, cols = new Float32Array(cnt * 3), seed = Math.abs(Math.sin(b.x * 12.9 + b.z * 78.2)) % 1;
-    const brick = /^(house|school|kindergarten|garage|apartments)$/.test(b.type);
+    const xs = b.pts.map((p) => p[0]), zs = b.pts.map((p) => p[1]), pad = pads[b.id], floor = pad.floor, y0 = Math.min(pad.found, floor), top = floor + b.h;
+    const seed = Math.abs(Math.sin(b.x * 12.9 + b.z * 78.2)) % 1, brick = /^(house|school|kindergarten|garage|apartments)$/.test(b.type);
     tc.setHex(brick ? BRICK[(seed * 3) | 0] : TONES[(seed * TONES.length) | 0]);
-    for (let i = 0; i < cnt; i++) cols.set([tc.r, tc.g, tc.b], i * 3);
-    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     const kind = b.h < 3.6 || /^(roof|garage|shed|greenhouse|ruins|construction)$/.test(b.type) ? 2 : /^(house|apartments|school|kindergarten)$/.test(b.type) ? 1 : 0;
-    addWallAttributes(geo, y0, kind, seed, b.pts); b.top = y0 + depth;
+    const shape = new THREE.Shape(b.pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+    const mk = (yBase, depth, plain) => { // plain = foundation band (no windows)
+      const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, yBase, 0); g.deleteAttribute('uv');
+      const cnt = g.attributes.position.count, cols = new Float32Array(cnt * 3); for (let i = 0; i < cnt; i++) cols.set([tc.r, tc.g, tc.b], i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(cols, 3)); addWallAttributes(g, yBase, kind, seed, b.pts);
+      if (plain) { const uv = g.attributes.wuv; for (let i = 0; i < uv.count; i++) uv.setY(i, -1); }
+      return g;
+    };
+    const geo = mk(floor, b.h, false), cnt = geo.attributes.position.count; let cntAll = cnt; b.top = top;
+    if (floor - y0 > 0.04) { const f = mk(y0, floor - y0 + 0.02, true); solid.push(f); cntAll += f.attributes.position.count; }
     bGeo.set(b.id, geo); solid.push(geo); edges.push(new THREE.EdgesGeometry(geo, 30));
-    triEnd.push([(triEnd.at(-1)?.[0] ?? 0) + cnt / 3, b.id]);
+    triEnd.push([(triEnd.at(-1)?.[0] ?? 0) + cntAll / 3, b.id]);
     polys.push({ pts: b.pts, x0: Math.min(...xs) - 1, x1: Math.max(...xs) + 1, z0: Math.min(...zs) - 1, z1: Math.max(...zs) + 1 });
     const d = doors[b.id];
     if (b.name) {
       const nm = b.name.length > 24 ? b.name.split(' ').slice(0, 3).join(' ') + '…' : b.name, ic = iconFor(b.name), l = label(ic ? `${ic} ${nm}` : nm, 1.4, PAL.day.labelBg); l.position.set(b.x, b.top + 6, b.z); outdoor.add(l); labels.push(l);
       const dm = new THREE.Mesh(new THREE.BoxGeometry(3, 0.2, 3), new THREE.MeshBasicMaterial({ color: b.interior ? ACCENT : 0x64748b }));
-      dm.position.set(d.x, heightAt(d.x, d.z) + 0.5, d.z); outdoor.add(dm);
+      dm.position.set(d.x, getHeight(d.x, d.z) + 0.08, d.z); outdoor.add(dm);
     }
     if (b.shape === 'dome' || b.roof === 'dome') outdoor.add(domeMesh(b, b.top, b.domeH ?? b.roofH ?? Math.min(8, Math.sqrt(b.area / Math.PI))));
   }
@@ -252,7 +249,7 @@ float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); 
 }
 export function applyTheme(t) {
   const P = PAL[t];
-  for (const k of ['curb', 'asphalt', 'center', 'foot', 'rail']) M[k].color.setHex(P[k]);
+  M.asphalt.color.setHex(P.asphalt); M.curb.color.setHex(P.foot); M.foot.color.setHex(P.foot); M.rail.color.setHex(P.rail);
   M.pier.color.setHex(P.pier); M.edge.color.setHex(P.edge); M.edge.opacity = t === 'day' ? 0.18 : 0.3; M.far.color.setHex(P.far); M.water.color.set(P.water);
   groundMat.map?.dispose(); groundMat.map = groundTexture(TERRAIN.half, P); groundMat.needsUpdate = true;
 }

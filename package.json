@@ -7,7 +7,9 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "vite",
     "build": "vite build",
-    "check": "node check.mjs"
+    "check": "node check.mjs",
+    "build:world": "node scripts/build-world.mjs",
+    "audit:world": "node scripts/audit-world.mjs"
   },
   "keywords": [],
   "author": "",

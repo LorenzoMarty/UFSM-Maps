@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
 import { buildings, arches, interiors, roads, areas, waters, trees, pois, displayName, ROAD_W, roadW } from './data.js';
-import { heightAt, surfaceAt, bridges, bridgeOf, TERRAIN } from './terrain.js';
+import { heightAt, surfaceAt, bridges, bridgeOf, TERRAIN, pickTerrain } from './terrain.js';
 import { doors, nearestNode, nodePos, findPath, pathLength, edgeInfo } from './nav.js';
 import { createMinimap } from './minimap.js';
 import { createBench } from './bench.js';
@@ -22,7 +22,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { addStreetLights, crossingsGeometry, addRoofEquipment, domeMesh } from './props.js';
 
 import { $, ACCENT, S, V, camera, env, joy, label, look, norm, orbit, outdoor, renderer, ribbon, scene, vel } from './core.js';
-import { bGeo, bMesh, blockedOut, drapedRoute, flat, glow, labels, landmarks, roofMeshes, smallMeshes, streetLabels, streetPieces, streets, stripGeo, terrainMesh, treeMeshes, triEnd } from './world.js';
+import { bGeo, bMesh, blockedOut, drapedRoute, flat, glow, labels, landmarks, roofMeshes, smallMeshes, streetLabels, streetPieces, streets, stripGeo, terrainTiles, roadsApi, treeMeshes, triEnd } from './world.js';
 
 
 // ---------- indoor ----------
@@ -194,8 +194,8 @@ cv.addEventListener('pointerup', (e) => {
 // double-click ground in aerial view = drop into first person right there
 cv.addEventListener('dblclick', (e) => {
   if (S.place === 'out' && S.mode === 'aerial' && layer === '3d') {
-    ray.setFromCamera(cursorNdc(e), camera); const h = ray.intersectObject(terrainMesh)[0]; if (!h) return;
-    const f = new THREE.Vector3().subVectors(h.point, camera.position); let { x, z } = h.point;
+    ray.setFromCamera(cursorNdc(e), camera); const hp = pickTerrain(ray.ray.origin, ray.ray.direction); if (!hp) return;
+    const f = new THREE.Vector3(hp.x - camera.position.x, 0, hp.z - camera.position.z); let { x, z } = hp;
     if (blockedOut(x, z)) { const nd = nodePos(nearestNode(x, z)); x = nd.x; z = nd.z; }
     S.mode = 'walk'; orbit.enabled = false; S.flyTo = null; camera.position.set(x, heightAt(x, z) + 1.7, z); setYaw(Math.atan2(-f.x, -f.z)); setHud(); look.lock();
   } else if (S.mode === 'walk' && !V.kind && !look.isLocked) look.lock();
@@ -209,7 +209,7 @@ function setSel(id) {
 }
 function setHl(name) {
   if (S.hl) { outdoor.remove(S.hl); S.hl = null; }
-  if (name && streetPieces.has(name)) { S.hl = new THREE.Mesh(stripGeo(streetPieces.get(name).map((p) => [p, 3.2]), 0.5, (x, z) => surfaceAt(x, z)), glow(0xffe066, 4)); outdoor.add(S.hl); }
+  if (name && streetPieces.has(name)) { S.hl = new THREE.Mesh(stripGeo(streetPieces.get(name).map((p) => [p, 3.2]), 0.15, (x, z) => surfaceAt(x, z)), glow(0xffe066, 4)); outdoor.add(S.hl); }
 }
 function select(d) {
   setHl(d.street ? d.b.name : null);
@@ -350,6 +350,7 @@ renderer.setAnimationLoop(() => {
   move(dt); if (S.mode === 'aerial') orbit.update();
   if (S.place === 'out') { const w = S.mode === 'walk', f = w ? camera.position : orbit.target; env.update({ x: f.x, y: w ? f.y : heightAt(f.x, f.z), z: f.z }, w); }
   if (frame % 15 === 0) { const calm = S.mode === 'walk' && S.place === 'out' && !$('hud').classList.contains('open') && document.activeElement !== q && (look.isLocked || performance.now() - lastMove > 3500); document.body.classList.toggle('calm', calm); }
+  if (frame % 5 === 0 && S.place === 'out') { const cp = camera.position; terrainTiles.update(cp); roadsApi.update(cp); }
   if (frame % 8 === 0) { // LOD: small props only when close; the 2D layer hides all 3D-only things
     const flat = layer === '2d', far = S.mode === 'aerial' && camera.position.distanceTo(orbit.target) > 450;
     for (const o of smallMeshes) o.visible = !flat && !far; for (const o of treeMeshes) o.visible = !flat; for (const o of roofMeshes) o.visible = !flat;

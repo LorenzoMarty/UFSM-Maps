@@ -63,3 +63,24 @@ Cenas: `aereo-geral`, `aereo-ct`, `pe-reitoria`, `pe-ct`, `pe-avenida`, `carro-a
 
 Leitura: o orçamento de GPU de um quadro a 60 FPS é 16,7 ms; hoje a cena mais pesada usa ~10,4 ms em Ultra. A cena é limitada por geometria, não por pixels (a resolução 1,5× quase não custou). A cena estática soma ~2,77M triângulos; as maiores parcelas são as malhas instanciadas de árvores (≈1,1M, sem LOD), o terreno (218 mil por passe) e os carros/adereços; o total medido (4,3M na Média) conta o passe de cor mais o passe de sombras sobre quem projeta sombra. Alvos de otimização: LOD/impostores das árvores e tiles com culling (Fases 1 e 4) e sombras em cascata (Fase 3).
 Smoke test após a refatoração: link compartilhado, busca, mapa 2D, caminhar, bicicleta, tema noite, qualidade Alta e entrada/saída do Centro de Tecnologia sem erros.
+
+## Fase 1 — terreno e ruas acompanhando o relevo (02/11/2026)
+
+Entregue: `scripts/build-world.mjs` (offline, 3 s: `npm run build:world`), `src/terrain.js` (`getHeight` exato na triangulação da malha), `src/terrainTiles.js` (tiles de 128 m com LOD 2 m / 4 m + malha-base de 16 m), `src/roadMesh.js` (ruas em fita com seção real), prédios com plataforma e embasamento (`pads.json`).
+- **DEM:** mantida a base SRTM-30 m (opção A) reamostrada a 2 m (bicubic + gaussiana de 10 m). Não há detalhe real abaixo de 30 m; o detalhe local vem da terraplenagem pelas ruas.
+- **Perfil vertical das ruas:** suavização de Laplace sobre o grafo (cada cruzamento tem **uma** cota), limite de declividade 9 %.
+- **Terraplenagem:** terreno plano sob a largura da via + calçada + 2,9 m (uma diagonal de célula), talude de corte/aterro ≈ 1:2,2 nas bordas; 8,8 % do mapa foi alterado. Plataformas sob 496 prédios (piso = percentil 20 do terreno na planta; embasamento até o ponto mais baixo no entorno de 5 m).
+- **Seção da via:** asfalto +3 cm, meio-fio 14 cm, calçada 1,8 m a +17 cm, face externa, faixa central e de borda +2 cm; calçadas e marcações param no raio de cada cruzamento (sem fatiar a via que cruza). Pistas planas lateralmente por construção (inclinação lateral 0 %, antes p99 27 %).
+
+| Métrica | Antes | Depois |
+|---|---|---|
+| Diferença `heightAt` × malha | até 0,80 m (4.444 células > 10 cm) | 0 (mesma triangulação) |
+| Inclinação lateral da via | mediana 4,6 %, p99 27 %, máx 41 % | 0 % (seção plana) |
+| Declividade longitudinal | p50 3,6 %, p99 22 % | p50 2,8 %, p99 9,3 %, máx 10,9 % |
+| Eixo da via × terreno | — | p50 3 mm, p99 2,9 cm, máx 18 cm |
+| Borda do asfalto × terreno | — | p50 3 mm, p90 8 mm, p99 20 cm (cruzamentos e curvas fechadas) |
+| Borda externa da calçada × terreno | — | p50 4 mm, p90 14 cm, p99 72 cm (trechos onde duas vias se sobrepõem) |
+| `polygonOffset` nas ruas | sim (níveis 1–5) | **não** (geometria com cota própria) |
+
+Bench (Média / Ultra, mesmas 6 cenas): Média GPU ms 5,3–6,5 (antes 6,5–8,3); Ultra GPU ms 10,3–15,1 (antes 7,8–10,4 — mais draw calls no passe de AO; ver Fase 3). Draw calls Média 222–732 (antes 117–522). Geometrias 276–650.
+Limites conhecidos: cruzamentos ainda são sobreposição de fitas planas de mesma cota (sem polígono único); em 99 % das amostras a borda está a < 20 cm, mas junções de 3+ vias com larguras diferentes podem mostrar degraus; o DEM continua com 30 m de resolução real.
