@@ -20,7 +20,8 @@ import { addParking, addParkedCars, addStreetFurniture, addPeople, roofsGeometry
 import { addStreetLights, crossingsGeometry, addRoofEquipment, domeMesh } from './props.js';
 
 import { $, ACCENT, S, V, camera, env, joy, label, look, norm, orbit, outdoor, renderer, ribbon, scene, vel } from './core.js';
-import { bGeo, bMesh, blockedOut, drapedRoute, flat, glow, labels, landmarks, roofMeshes, smallMeshes, streetLabels, streetPieces, streets, stripGeo, terrainTiles, roadsApi, treeMeshes, triEnd, M, poleInfo } from './world.js';
+import { bGeo, bMesh, blockedOut, drapedRoute, flat, glow, labels, landmarks, roofMeshes, smallMeshes, streetLabels, streetPieces, streets, stripGeo, terrainTiles, roadsApi, treeMeshes, triEnd, M, poleInfo, vegApi, grassApi } from './world.js';
+import { windTime } from './vegetation.js';
 
 
 // ---------- indoor ----------
@@ -348,6 +349,8 @@ renderer.setAnimationLoop(() => {
   move(dt); if (S.mode === 'aerial') orbit.update();
   if (S.place === 'out') { const w = S.mode === 'walk', f = w ? camera.position : orbit.target; env.update({ x: f.x, y: w ? f.y : heightAt(f.x, f.z), z: f.z }, w); }
   if (frame % 15 === 0) { const calm = S.mode === 'walk' && S.place === 'out' && !$('hud').classList.contains('open') && document.activeElement !== q && (look.isLocked || performance.now() - lastMove > 3500); document.body.classList.toggle('calm', calm); }
+  windTime.value = now / 1000; M.water.userData.tick(now / 1000);
+  if (frame % 10 === 0 && S.place === 'out') { vegApi.update(camera.position, now / 1000); grassApi.update(camera.position, layer === '2d' ? 0 : env.Q.grass); }
   if (frame % 5 === 0 && S.place === 'out') { const cp = camera.position; terrainTiles.update(cp); roadsApi.update(cp); }
   if (frame % 8 === 0) { // LOD: small props only when close; the 2D layer hides all 3D-only things
     const flat = layer === '2d', far = S.mode === 'aerial' && camera.position.distanceTo(orbit.target) > 450;

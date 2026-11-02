@@ -7,7 +7,8 @@ import { heightAt, getHeight, surfaceAt, bridges, bridgeOf, TERRAIN, roadNet, ju
 import { createTerrainTiles } from './terrainTiles.js';
 import { createRoadMeshes } from './roadMesh.js';
 import { TEX } from './textures.js';
-import { makeGroundMaterial, makeAsphaltMaterial, makePbr } from './materials.js';
+import { makeGroundMaterial, makeAsphaltMaterial, makePbr, makeWaterMaterial } from './materials.js';
+import { createGrass } from './grass.js';
 import { doors, nearestNode, nodePos, findPath, pathLength, edgeInfo } from './nav.js';
 import { createMinimap } from './minimap.js';
 import { VEHICLES, loadVehicle, makeRider, stepVehicle, chaseCamera } from './vehicles.js';
@@ -15,7 +16,7 @@ import { initTouch } from './touch.js';
 import { buildSteps } from './steps.js';
 import { createEnv, PAL } from './env.js';
 import { makeFacadeMaterial, addWallAttributes } from './facade.js';
-import { addVegetation } from './vegetation.js';
+import { addVegetation, windTime } from './vegetation.js';
 import { addParking, addParkedCars, addStreetFurniture, addPeople, roofsGeometry, iconFor, arrowsGeometry, addBumps } from './details.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -123,7 +124,7 @@ export const smallMeshes = [], treeMeshes = [], roofMeshes = []; // toggled by d
 export const mark = (list, fn) => { const n0 = outdoor.children.length, r = fn(); for (let i = n0; i < outdoor.children.length; i++) list.push(outdoor.children[i]); return r; };
 export const polys = []; // collision: building outlines
 export const bGeo = new Map(), triEnd = [];
-export let bMesh, terrainTiles, roadsApi, poleInfo;
+export let bMesh, terrainTiles, roadsApi, poleInfo, vegApi, grassApi;
 export const rw = roadW;
 export const deckFn = (r) => (r.bridge ? bridgeOf.get(r)?.yAt : undefined);
 export const streetPieces = new Map();
@@ -146,7 +147,8 @@ export function stripGeo(lines, yOff, Y = heightAt) {
     }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(Float32Array.from(pos, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); return g;
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(Float32Array.from(pos, (_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(Float32Array.from({ length: pos.length / 3 * 2 }, (_, i) => (i % 2 ? pos[(i >> 1) * 3 + 2] : pos[(i >> 1) * 3])), 2)); return g;
 }
 export function offsetPts(pts, d) { // polyline shifted sideways by d meters
   return pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1; return [p[0] - ((c[1] - a[1]) / l) * d, p[1] + ((c[0] - a[0]) / l) * d]; });
@@ -163,7 +165,7 @@ export const M = { // theme-dependent materials
   mark: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), // painted lines (vertex colors)
   rail: flat(P0.rail, 3), cross: flat(0xf4f4f4, 3),
   pier: new THREE.MeshStandardMaterial({ color: P0.pier, roughness: 0.9 }), edge: new THREE.LineBasicMaterial({ color: P0.edge, transparent: true, opacity: 0.18 }), far: new THREE.MeshBasicMaterial({ color: P0.far }),
-  water: new THREE.MeshStandardMaterial({ color: P0.water, roughness: 0.05, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+  water: makeWaterMaterial(P0.water),
 };
 export let groundMat;
 export function drapedRoute(p) { return new THREE.Mesh(stripGeo([[p.map((q) => [q.x, q.z]), 1.8]], 0.15, (x, z) => surfaceAt(x, z)), routeMat); }
@@ -184,7 +186,7 @@ export function drapedRoute(p) { return new THREE.Mesh(stripGeo([[p.map((q) => [
   // water: calm reflective surface at the mean shore height (ponds) + thin strips (streams)
   for (const a of areas) if (a.kind === 'water') {
     const lvl = a.pts.reduce((t, p) => t + heightAt(p[0], p[1]), 0) / a.pts.length, g = new THREE.ShapeGeometry(new THREE.Shape(a.pts.map(([x, z]) => new THREE.Vector2(x, -z))));
-    g.rotateX(-Math.PI / 2); g.translate(0, lvl + 0.1, 0); outdoor.add(new THREE.Mesh(g, M.water));
+    g.rotateX(-Math.PI / 2); g.translate(0, lvl + 0.1, 0); outdoor.add(new THREE.Mesh(g, M.water)); // shape coordinates (meters) double as water UV
   }
   outdoor.add(new THREE.Mesh(stripGeo(waters.map((w) => [w.pts, 2.4]), 0.14), M.water));
   addBridgeStructure();
@@ -244,7 +246,8 @@ export function drapedRoute(p) { return new THREE.Mesh(stripGeo([[p.map((q) => [
   outdoor.add(new THREE.LineSegments(mergeGeometries(edges), M.edge));
   // vegetation and street furniture (skip cells occupied by buildings/roads)
   const blockedCell = buildMask();
-  window.__veg = addVegetation({ outdoor, heightAt, areas, trees, roads, roadW, blocked: blockedCell, inPoly }); treeMeshes.push(...window.__veg.meshes);
+  vegApi = window.__veg = addVegetation({ outdoor, heightAt, areas, trees, roads, roadW, blocked: blockedCell, inPoly }); treeMeshes.push(...vegApi.meshes);
+  grassApi = createGrass({ parent: outdoor, areas, getHeight, blocked: blockedCell, inPoly, half: TERRAIN.half, windTime }); smallMeshes.push(grassApi.mesh);
   poleInfo = mark(smallMeshes, () => addStreetLights({ outdoor, heightAt, roads, roadW, blocked: blockedCell }));
   mark(smallMeshes, () => addRoofEquipment({ outdoor, buildings, inPoly, topOf: (b) => b.top }));
   mark(smallMeshes, () => addManholes({ outdoor, roadNet, roads, roadW, getHeight }));

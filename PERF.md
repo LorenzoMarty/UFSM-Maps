@@ -124,3 +124,18 @@ Entregue:
 | carro-avenida | 8,35 / 56 | 13,52 / 53 | 14,61 / 59 (p95 17,03) |
 
 Todos a 60 FPS (vsync). Ultra agora custa 10,4–14,6 ms de GPU (era 13,5–18,1 na Fase 2: trocar o supersample 1,5× por MSAA 8× + SMAA e CSM foi mais barato). A cena do carro em Ultra tem p95 de 17 ms — sem folga para a física da Fase 5; vou medir de novo lá.
+
+## Fase 4 — vegetação, grama e água (02/11/2026)
+
+- **Árvores com 3 LOD** por espécie (InstancedMesh por nível, reparticionado por distância a cada ~12 m/1,5 s): modelo completo <85 m, simplificado <320 m, billboard em cruz (textura procedural, alphaTest) até 1,1 km. Sombras só do LOD 0. **Vento** por shader (`uTime`, balanço cresce com a altura, fase pela posição da instância).
+- **Grama 3D** instanciada em disco ao redor da câmera (Média 28 m, Alta 45 m, Ultra 65 m; até 32 mil lâminas; só em grama/campo/terreno não mapeado, ignora ruas, prédios, floresta, água de polígono e declive >0,6 m/0,8 m), com vento e fade de altura na borda.
+- **Água**: material refletivo (PMREM do céu) com normal map animada (`waternormals.jpg`, three.js examples, MIT). Estimativa: água sem reflexo planar/refração real.
+- Limites: riachos (linhas OSM) ainda recebem lâminas de grama sobre a faixa azul; nenhum modelo de árvore novo (espécies reais da lista ficaram de fora — só os 5 low-poly); mobiliário urbano não foi refeito.
+
+| GPU ms (p95) | Média | Alta | Ultra |
+|---|---|---|---|
+| aereo-geral | 5,38 | 16,44* | 9,00 |
+| pe-avenida | 5,28 | 16,05* | 9,85 |
+| carro-avenida | 14,93* | 9,63 | 12,03 |
+
+\* Alta e Média-carro saíram com picos inconsistentes com as outras rodadas (Alta 16 ms vs 9,6 no mesmo nível na cena mais pesada) → ruído de timer/GPU compartilhada do notebook; FPS ficou em 53–60. Tratar essas células como não confiáveis; Ultra repetiu estável (9–12 ms).

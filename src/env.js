@@ -129,7 +129,7 @@ export function createEnv({ renderer, scene, outdoor, camera }) {
     if (Q.cascades > 0 && Q.shadowMap > 0) enableCSM(Q); else disableCSM();
     sun.castShadow = Q.shadowMap > 0 && !E.flat && !E.csm;
     if (!E.csm && Q.shadowMap && sun.shadow.mapSize.x !== Q.shadowMap) { sun.shadow.map?.dispose(); sun.shadow.map = null; sun.shadow.mapSize.set(Q.shadowMap, Q.shadowMap); }
-    outdoor.traverse((o) => { if (o.userData.tree) o.castShadow = Q.treeShadows && Q.shadowMap > 0; });
+    outdoor.traverse((o) => { if (o.userData.tree) o.castShadow = Q.treeShadows && Q.shadowMap > 0 && o.userData.lod === 0; });
     scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
     if (E.place === 'out') E.applyOutdoor();
   };

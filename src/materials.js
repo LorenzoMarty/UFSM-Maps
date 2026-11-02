@@ -86,3 +86,12 @@ export function makePbr(name, { tone = 1.2, normal = true } = {}) {
   m.onBeforeCompile = (sh) => { sh.fragmentShader = replaceAll(sh.fragmentShader, [['#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(texture2D(map, vMapUv).a, 0.6, 1.0);']]); };
   return m;
 }
+
+// ---- Water: reflective (sky environment map) with two scrolling normal layers; ponds use shape coordinates as UV, streams use world x/z.
+const waterN = await new THREE.TextureLoader().loadAsync('/tex/waternormals.jpg');
+waterN.wrapS = waterN.wrapT = THREE.RepeatWrapping; waterN.repeat.set(0.16, 0.16);
+export function makeWaterMaterial(color) {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.04, metalness: 0.0, normalMap: waterN, normalScale: new THREE.Vector2(0.55, 0.55), transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  m.userData.tick = (t) => { waterN.offset.set((t * 0.012) % 1, (t * 0.007) % 1); };
+  return m;
+}
